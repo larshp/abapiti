@@ -15,10 +15,13 @@ import (
 	"github.com/oisee/abapiti/tsfront/overrides"
 )
 
-// RegistryUpstreamPin is the abaplint commit (packages/core 2.120.56) whose
+// RegistryUpstreamPin is the abaplint commit (packages/core 2.120.136) whose
 // sources the closure manifest, the reachability manifest and the
 // fingerprinted overrides were recorded against.
-const RegistryUpstreamPin = "577f875ebec44cfaf64841cfe71c8ab8dc32622e"
+const RegistryUpstreamPin = "2aaa36933fa99d97e0ec7483e12cc6e32831c34d"
+
+// RegistryUpstreamVersion is the @abaplint/core version at RegistryUpstreamPin.
+const RegistryUpstreamVersion = "2.120.136"
 
 // RegistryHarnessPath is where the deployment harness sits next to src/.
 const RegistryHarnessPath = "harness/registry_run.ts"
@@ -42,7 +45,7 @@ var registryNodePackageFiles embed.FS
 // listed in closure.json) and abaplint's LICENSE, as a gzipped tar, so
 // abapiti translates abaplint without any download.
 //
-//go:embed testdata/registrycorpus/abaplint-core-577f875e.tar.gz
+//go:embed testdata/registrycorpus/abaplint-core-2aaa3693.tar.gz
 var registryAbaplintArchive []byte
 
 // EmbeddedAbaplintArchive returns the embedded abaplint source archive.

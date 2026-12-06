@@ -54,7 +54,7 @@ func runner(c *hir.Class) {
 }
 
 // XMLValidation compares every result field, including absent col, to the
-// pinned Node validator oracle used by the TS rule equality test (444 inputs).
+// pinned Node validator oracle used by the TS rule equality test (450 inputs).
 func XMLValidation() *hir.Program {
 	c := &hir.Class{Name: "xml_validation_fixture"}
 	for i, tc := range XMLCases() {

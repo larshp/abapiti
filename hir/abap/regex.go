@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// An unescaped [\s\S] or [\S\s] class (the preceding unit is kept).
+var anyCharClass = regexp.MustCompile(`(^|[^\\])\[(?:\\s\\S|\\S\\s)\]`)
+
 var excludedWords = regexp.MustCompile(`^\^\(\?!\(\?:([A-Za-z0-9_|]+)\)\$\)`)
 
 // regexPattern preserves the matching language while expressing two bounded
@@ -94,6 +97,12 @@ func regexClasses(pattern string, flags ...string) string {
 				b.WriteByte(c)
 			}
 		} else {
+			// [\s\S] (or [\S\s]) is any code unit: FIND REGEX's dotall `.`.
+			if c == '[' && !inClass && (strings.HasPrefix(pattern[i:], `[\s\S]`) || strings.HasPrefix(pattern[i:], `[\S\s]`)) {
+				b.WriteByte('.')
+				i += len(`[\s\S]`) - 1
+				continue
+			}
 			if c == '.' && !inClass && !dotAll {
 				b.WriteString(jsDotClass)
 				continue
@@ -112,6 +121,8 @@ func regexClasses(pattern string, flags ...string) string {
 // A complemented shorthand cannot be inserted as members of a POSIX class.
 // Static emission refuses it; dynamic construction raises rather than guessing.
 func regexHasClassComplement(pattern string) bool {
+	// The any-character classes are translated to `.` (see regexClasses).
+	pattern = anyCharClass.ReplaceAllString(pattern, "${1}.")
 	return regexHasEscape(pattern, "S", true)
 }
 

@@ -14,6 +14,11 @@ import (
 func (l *lowerer) tryStatement(n *ast.Node) *hir.Stmt {
 	t := n.AsTryStatement()
 	if t.FinallyBlock != nil && t.CatchClause == nil {
+		if !l.containsLoopControl(t.TryBlock) {
+			if s, ok := l.tryFinallyTailReturn(n, t); ok {
+				return s
+			}
+		}
 		if l.containsReturn(t.TryBlock) || l.containsLoopControl(t.TryBlock) {
 			l.diagf(t.FinallyBlock, "unsupported-statement", "finally with return, break or continue in the try block is not lowered")
 			return nil
@@ -311,11 +316,23 @@ func switchNestedBreak(c *ast.Node) bool {
 // clauseStatements returns a case clause's statements up to its direct
 // `break` (the if/else chain ends the clause anyway); statements after
 // the break are unreachable.
+//
+// A braced body `case X: { ...; break; }` is flattened up to that break: the
+// clause body is lowered in its own scope already, so the block's bindings
+// keep their extent, and nothing after the break is reachable.
 func clauseStatements(c *ast.Node) []*ast.Node {
 	var out []*ast.Node
 	for _, s := range c.AsCaseOrDefaultClause().Statements.Nodes {
 		if s.Kind == ast.KindBreakStatement && s.AsBreakStatement().Label == nil {
 			break
+		}
+		if s.Kind == ast.KindBlock {
+			inner := s.AsBlock().Statements.Nodes
+			for i, x := range inner {
+				if x.Kind == ast.KindBreakStatement && x.AsBreakStatement().Label == nil {
+					return append(out, inner[:i]...)
+				}
+			}
 		}
 		out = append(out, s)
 	}
@@ -356,4 +373,61 @@ func (l *lowerer) stmtList(nodes []*ast.Node) []*hir.Stmt {
 		out = append(out, l.stmts(s)...)
 	}
 	return out
+}
+
+// tryFinallyTailReturn lowers try { ...; return x } finally { f } when that
+// tail is the only return of the try block: the value is computed inside the
+// protected region, f runs (also on a raise, which re-raises), then the saved
+// value is returned. JavaScript evaluates x before f in the same order.
+func (l *lowerer) tryFinallyTailReturn(n *ast.Node, t *ast.TryStatement) (*hir.Stmt, bool) {
+	stmts := t.TryBlock.AsBlock().Statements.Nodes
+	if len(stmts) == 0 || l.method == nil || l.method.Result.Kind == hir.Void || l.asyncMethods[l.method] {
+		return nil, false
+	}
+	last := stmts[len(stmts)-1]
+	if last.Kind != ast.KindReturnStatement || last.AsReturnStatement().Expression == nil {
+		return nil, false
+	}
+	for _, s := range stmts[:len(stmts)-1] {
+		if l.containsReturn(s) {
+			return nil, false
+		}
+	}
+	result := l.method.Result
+	slot := result
+	if slot.Kind != hir.Optional {
+		slot = hir.T(hir.Optional, result)
+	}
+	l.serial++
+	name := "r" + itoa(l.serial)
+	l.declare(name, slot)
+	decl := &hir.Stmt{Kind: hir.VarDecl, Node: l.node(n), Name: name, Type: slot, X: &hir.Expr{Kind: hir.Lit, Type: slot}}
+	l.push()
+	body := []*hir.Stmt{}
+	for _, s := range stmts[:len(stmts)-1] {
+		body = append(body, l.stmts(s)...)
+	}
+	saved := l.pend
+	l.pend = nil
+	l.hint = result
+	x := l.expr(last.AsReturnStatement().Expression)
+	l.hint = hir.Type{}
+	if x != nil {
+		x = l.presentValue(last.AsReturnStatement().Expression, x, result)
+	}
+	body = append(body, l.pend...)
+	l.pend = saved
+	l.pop()
+	if x == nil {
+		return nil, true
+	}
+	body = append(body, &hir.Stmt{Kind: hir.Assign, Node: l.node(last), X: hir.V(name, slot), Y: l.coerce(l.coerce(x, result), slot)})
+	l.diagf(n, "note-finally", "try/finally with a tail return lowered as catch-all, finally block, re-raise, then return")
+	var value *hir.Expr = hir.V(name, slot)
+	if slot.Kind != result.Kind {
+		value = &hir.Expr{Kind: hir.Narrow, Node: l.node(last), Type: result, X: value}
+	}
+	return hir.B(decl,
+		&hir.Stmt{Kind: hir.Finally, Node: l.node(n), Body: hir.B(body...), Else: l.scopeBlock(t.FinallyBlock)},
+		&hir.Stmt{Kind: hir.Return, Node: l.node(last), X: value}), true
 }

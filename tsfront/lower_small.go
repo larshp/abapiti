@@ -92,7 +92,7 @@ func (l *lowerer) inOperator(n *ast.Node, b *ast.BinaryExpression) *hir.Expr {
 		// A TS index-signature record is represented by an ordered map;
 		// an actual JS Map's entries are NOT its object properties.
 		t := l.ck.GetTypeAtLocation(b.Right)
-		if t != nil && t.Symbol() != nil && t.Symbol().Name == "Map" {
+		if t != nil && t.Symbol() != nil && libraryMapName(t.Symbol().Name) {
 			l.diagf(n, "unsupported-expr", "in on a JavaScript Map tests object properties, not entries")
 			return nil
 		}

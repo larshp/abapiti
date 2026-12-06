@@ -17,7 +17,7 @@ func TestRuntimeDebtFixtures(t *testing.T) {
 		name  string
 		p     *hir.Program
 		count int
-	}{{"xml_validation_fixture", debtfixtures.XMLValidation(), 444}, {"property_fixture", properties, count}, {"seq_property_fixture", debtfixtures.PropertiesInSeq(), 1}} {
+	}{{"xml_validation_fixture", debtfixtures.XMLValidation(), 450}, {"property_fixture", properties, count}, {"seq_property_fixture", debtfixtures.PropertiesInSeq(), 1}} {
 		t.Run(tc.name, func(t *testing.T) {
 			files, names, err := emitABAPNamed(t, tc.p)
 			if err != nil {

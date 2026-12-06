@@ -235,10 +235,36 @@ func (l *lowerer) syntaxLibraryCall(n *ast.Node, name string, recv *hir.Expr) (*
 				return nil, false
 			}
 			return l.rtOp("set.values", recv, hir.T(hir.Array, recv.Type.Args[0])), true
+		case "forEach":
+			// Only override-certified calls whose callback leaves the set's
+			// membership unchanged: then a snapshot visits the same values.
+			if len(args) != 1 || !l.pinnedDenseCallback(n) {
+				return nil, false
+			}
+			if params := args[0].Parameters(); args[0].Kind != ast.KindArrowFunction || len(params) != 1 {
+				l.diagf(n, "unsupported-callback", "Set.forEach is lowered for one-parameter arrow callbacks only")
+				return nil, true
+			}
+			return l.denseCallbackLoop(n, "forEach", l.rtOp("set.values", recv, hir.T(hir.Array, recv.Type.Args[0])), args), true
 		}
 	case hir.OrderedMap:
 		if name == "values" && len(args) == 0 {
 			return l.rtOp("map.values", recv, hir.T(hir.Array, recv.Type.Args[1])), true
+		}
+		if name == "keys" && len(args) == 0 && consumedAtOnce(n) {
+			// A spread or Array.from drains the live iterator before any
+			// other code runs, so the key snapshot is the same sequence.
+			return l.rtOp("map.keys", recv, hir.T(hir.Array, recv.Type.Args[0])), true
+		}
+		if name == "clear" && len(args) == 0 && n.Parent != nil && n.Parent.Kind == ast.KindExpressionStatement {
+			// Deleting every snapshotted key empties the map; the result
+			// (undefined) is unused in statement position.
+			recv = l.tempInit(n, recv.Type, recv)
+			l.serial++
+			key := hir.V("k"+itoa(l.serial), recv.Type.Args[0])
+			l.pendStmt(&hir.Stmt{Kind: hir.ForEach, Node: l.node(n), Name: key.Name, Type: key.Type, X: l.rtOp("map.keys", recv, hir.T(hir.Array, key.Type)),
+				Body: hir.B(&hir.Stmt{Kind: hir.ExprStmt, Node: l.node(n), X: l.rtOp("map.delete", recv, hir.T(hir.Bool), key)})})
+			return l.rtOp("map.size", recv, hir.T(hir.I32)), true
 		}
 	case hir.String:
 		switch name {
@@ -311,6 +337,11 @@ func (l *lowerer) globalCall(n *ast.Node, callee *ast.Node) (*hir.Expr, bool) {
 			return nil, true
 		}
 		return l.primitiveString(args[0], x), true
+	case "Number":
+		if !l.unprunedFeatures {
+			return nil, false
+		}
+		return l.numberCall(n, args), true
 	case "parseFloat":
 		if !l.unprunedFeatures {
 			return nil, false
@@ -679,6 +710,10 @@ func (l *lowerer) libraryCollectionName(n *ast.Node) string {
 	switch sym.Name {
 	case "Set", "Map", "Array":
 		return sym.Name
+	case "WeakSet":
+		return "Set"
+	case "WeakMap":
+		return "Map"
 	}
 	return ""
 }
@@ -719,6 +754,69 @@ func (l *lowerer) pureSyntaxInitializer(n, owner *ast.Node, visiting map[*ast.No
 			return false
 		}
 		return l.trivialConstructorChain(l.resolve(n.Expression()), map[*ast.Symbol]bool{})
+	}
+	return false
+}
+
+// numberDecimalPattern is the StringToNumber grammar for decimal literals
+// (after the whitespace trim). Binary, octal and hex literals are not matched
+// and become NaN here, which the ABAP Number domain refuses at its boundary.
+const numberDecimalPattern = `^[+-]?([0-9]+[.]?[0-9]*([eE][+-]?[0-9]+)?|[.][0-9]+([eE][+-]?[0-9]+)?|Infinity)$`
+
+// numberCall lowers Number(x): the identity on numbers and the ECMAScript
+// StringToNumber on strings: trimmed, empty is 0, decimal syntax parses,
+// anything else is NaN. Other argument types refuse.
+func (l *lowerer) numberCall(n *ast.Node, args []*ast.Node) *hir.Expr {
+	number := hir.T(hir.Number)
+	if len(args) == 0 {
+		return hir.L(number, float64(0))
+	}
+	if len(args) != 1 || args[0].Kind == ast.KindSpreadElement {
+		l.diagf(n, "unsupported-call", "Number requires one argument")
+		return nil
+	}
+	x := l.expr(args[0])
+	if x == nil {
+		return nil
+	}
+	switch x.Type.Kind {
+	case hir.Number, hir.I32, hir.I64:
+		return l.coerce(x, number)
+	case hir.String:
+	default:
+		l.diagf(n, "unsupported-call", "Number on %s is not lowered", x.Type.Kind)
+		return nil
+	}
+	str := hir.T(hir.String)
+	t := l.tempInit(n, str, l.rtOp("string.trim", x, str))
+	re := &hir.Expr{Kind: hir.New, Node: l.node(n), Type: hir.T(hir.RegExp), Args: []*hir.Expr{hir.L(str, numberDecimalPattern), hir.L(str, "")}}
+	return &hir.Expr{Kind: hir.Conditional, Node: l.node(n), Type: number,
+		X: &hir.Expr{Kind: hir.Binary, Op: "==", Type: hir.T(hir.Bool), X: t, Y: hir.L(str, "")},
+		Y: hir.L(number, float64(0)),
+		Z: &hir.Expr{Kind: hir.Conditional, Type: number,
+			X: l.rtOp("regexp.test", re, hir.T(hir.Bool), t),
+			Y: l.rtOp("string.parseFloatNumber", t, number),
+			Z: l.rtOp("string.parseFloatNumber", hir.L(str, "NaN"), number)}}
+}
+
+// consumedAtOnce reports whether the iterator produced by call n is drained
+// immediately: a spread element of an array literal or the argument of
+// Array.from without a mapping function.
+func consumedAtOnce(n *ast.Node) bool {
+	p := n.Parent
+	for p != nil && p.Kind == ast.KindParenthesizedExpression {
+		p = p.Parent
+	}
+	if p == nil {
+		return false
+	}
+	if p.Kind == ast.KindSpreadElement {
+		return p.Parent != nil && p.Parent.Kind == ast.KindArrayLiteralExpression
+	}
+	if p.Kind == ast.KindCallExpression && len(p.Arguments()) == 1 {
+		callee := p.Expression()
+		return callee.Kind == ast.KindPropertyAccessExpression && callee.Name().Text() == "from" &&
+			callee.Expression().Kind == ast.KindIdentifier && callee.Expression().Text() == "Array"
 	}
 	return false
 }

@@ -2,6 +2,7 @@ package tsfront
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -124,7 +125,11 @@ func (l *lowerer) expr(n *ast.Node) *hir.Expr {
 			}
 		}
 		if x == nil {
-			x = l.naturalExpr(n)
+			if s, handled := l.sentinelExpr(n); handled {
+				x = s
+			} else {
+				x = l.naturalExpr(n)
+			}
 		}
 	}
 	if x != nil && !l.settledCallUse(n, x) {
@@ -388,7 +393,7 @@ func (l *lowerer) naturalExpr(n *ast.Node) *hir.Expr {
 		}
 		// Maps share the OrderedMap representation with records, but delete on a
 		// Map only removes an own property, never an entry.
-		if sym := l.ck.GetTypeAtLocation(receiverNode).Symbol(); sym != nil && (sym.Name == "Map" || sym.Name == "ReadonlyMap") {
+		if sym := l.ck.GetTypeAtLocation(receiverNode).Symbol(); sym != nil && libraryMapName(sym.Name) {
 			l.diagf(n, "unsupported-expr", "delete on a Map does not remove its entries")
 			return nil
 		}
@@ -924,6 +929,9 @@ func (l *lowerer) call(n *ast.Node) *hir.Expr {
 	if x, handled := l.mathCeilCall(n); handled {
 		return x
 	}
+	if x, handled := l.numberIsIntegerCall(n); handled {
+		return x
+	}
 	if x, handled := l.json5Call(n); handled {
 		return x
 	}
@@ -1429,9 +1437,9 @@ func (l *lowerer) libraryCall(n *ast.Node, name string, recv *hir.Expr) (*hir.Ex
 				return nil, true
 			}
 			return l.rtOp("string.repeat", recv, str, l.coerce(count, hir.T(hir.Number))), true
-		case "padStart":
+		case "padStart", "padEnd":
 			if len(args) > 2 {
-				l.diagf(n, "unsupported-call", "string.padStart accepts at most two arguments")
+				l.diagf(n, "unsupported-call", "string.%s accepts at most two arguments", name)
 				return nil, true
 			}
 			recv = l.tempInit(n, recv.Type, recv)
@@ -1443,7 +1451,7 @@ func (l *lowerer) libraryCall(n *ast.Node, name string, recv *hir.Expr) (*hir.Ex
 				return nil, true
 			}
 			if !numberType(count.Type) {
-				l.diagf(n, "unsupported-call", "string.padStart requires a numeric target length")
+				l.diagf(n, "unsupported-call", "string.%s requires a numeric target length", name)
 				return nil, true
 			}
 			count = l.tempInit(n, hir.T(hir.Number), l.coerce(count, hir.T(hir.Number)))
@@ -1455,8 +1463,14 @@ func (l *lowerer) libraryCall(n *ast.Node, name string, recv *hir.Expr) (*hir.Ex
 				return nil, true
 			}
 			if fill.Type.Kind != hir.String {
-				l.diagf(n, "unsupported-call", "string.padStart requires a string fill value")
+				l.diagf(n, "unsupported-call", "string.%s requires a string fill value", name)
 				return nil, true
+			}
+			if name == "padEnd" {
+				// s.padEnd(n, f) === s + "".padStart(n - s.length, f): both
+				// repeat f and truncate it to the missing length (none if <= 0).
+				missing := &hir.Expr{Kind: hir.Binary, Node: l.node(n), Op: "-", Type: hir.T(hir.Number), X: count, Y: l.coerce(l.rtOp("string.length", recv, hir.T(hir.I32)), hir.T(hir.Number))}
+				return l.rtOp("string.concat", recv, str, l.rtOp("string.padStart", hir.L(str, ""), str, missing, fill)), true
 			}
 			return l.rtOp("string.padStart", recv, str, count, fill), true
 		case "includes":
@@ -1696,6 +1710,29 @@ func (l *lowerer) libraryCall(n *ast.Node, name string, recv *hir.Expr) (*hir.Ex
 				l.diagf(n, "note-spread-push", "push(...x) inlined into a loop")
 				return l.spreadPush(n, recv, args[0]), true
 			}
+			if name == "push" && len(args) > 1 {
+				// JavaScript evaluates every argument before appending any.
+				recv = l.tempInit(n, recv.Type, recv)
+				values := make([]*hir.Expr, len(args))
+				for i, arg := range args {
+					if arg.Kind == ast.KindSpreadElement {
+						l.diagf(arg, "unsupported-call", "push with a spread among several arguments is not lowered")
+						return nil, true
+					}
+					old := l.hint
+					l.hint = recv.Type.Args[0]
+					v := l.expr(arg)
+					l.hint = old
+					if v == nil {
+						return nil, true
+					}
+					values[i] = l.tempInit(arg, recv.Type.Args[0], l.coerce(v, recv.Type.Args[0]))
+				}
+				for _, v := range values[:len(values)-1] {
+					l.pendStmt(&hir.Stmt{Kind: hir.ExprStmt, Node: l.node(n), X: l.rtOp("array.push", recv, i32, v)})
+				}
+				return l.rtOp("array.push", recv, i32, values[len(values)-1]), true
+			}
 			if len(args) != 1 {
 				return nil, false
 			}
@@ -1722,6 +1759,9 @@ func (l *lowerer) libraryCall(n *ast.Node, name string, recv *hir.Expr) (*hir.Ex
 			}
 			return l.rtOp("array.slice1", recv, recv.Type, a), true
 		case "splice":
+			if l.unprunedFeatures && len(args) > 3 {
+				return l.spliceItems(n, recv, args), true
+			}
 			if len(args) < 1 || len(args) > 3 {
 				return nil, false
 			}
@@ -1838,7 +1878,17 @@ func (l *lowerer) replaceCall(n *ast.Node, recv *hir.Expr, args []*ast.Node) *hi
 		l.diagf(n, "unsupported-regex", "replace needs a pattern and a replacement")
 		return nil
 	}
+	if l.unprunedFeatures && (args[1].Kind == ast.KindArrowFunction || args[1].Kind == ast.KindFunctionExpression) {
+		if x, handled := l.replaceCallbackCall(n, recv, args); handled {
+			return x
+		}
+	}
 	if (args[1].Kind == ast.KindStringLiteral || args[1].Kind == ast.KindNoSubstitutionTemplateLiteral) && strings.Contains(args[1].Text(), "$") {
+		if l.unprunedFeatures {
+			if x, handled := l.replaceTemplateCall(n, recv, args); handled {
+				return x
+			}
+		}
 		l.diagf(args[1], "unsupported-regex", "replace requires a literal replacement without dollar substitutions")
 		return nil
 	}
@@ -1978,7 +2028,7 @@ func (l *lowerer) newExpression(n *ast.Node) *hir.Expr {
 		}
 	}
 	// Construct through descriptor-valued locals as well as computed accesses.
-	if (l.classOf(sym) == nil || l.classOf(sym).Scoped) && (sym == nil || sym.Name != "Set" && sym.Name != "Map" && sym.Name != "Array") {
+	if (l.classOf(sym) == nil || l.classOf(sym).Scoped) && (sym == nil || !librarySetName(sym.Name) && !libraryMapName(sym.Name) && sym.Name != "Array") {
 		cv := l.expr(n.Expression())
 		if cv != nil && cv.Type.Kind == hir.Dynamic {
 			cv = l.rtOp("dynamic.asClassValue", cv, hir.T(hir.ClassValue))
@@ -2019,9 +2069,9 @@ func (l *lowerer) newExpression(n *ast.Node) *hir.Expr {
 	if sym != nil && l.librarySymbol(sym) && len(n.Arguments()) == 0 && len(n.TypeArguments()) == 0 {
 		kind := hir.Void
 		switch sym.Name {
-		case "Set":
+		case "Set", "WeakSet":
 			kind = hir.OrderedSet
-		case "Map":
+		case "Map", "WeakMap":
 			kind = hir.OrderedMap
 		case "Array":
 			kind = hir.Array
@@ -2044,13 +2094,13 @@ func (l *lowerer) newExpression(n *ast.Node) *hir.Expr {
 	// Empty library collections: new Set<T>(), new Map<K,V>().
 	if t := n.Expression(); t != nil && t.Kind == ast.KindIdentifier && len(n.Arguments()) == 0 {
 		switch t.Text() {
-		case "Set":
+		case "Set", "WeakSet":
 			if elem, ok := l.typeArgAt(n, 0); ok {
 				l.diagf(n, "note-empty-set", "new Set<T>() lowered to an empty ordered set")
 				typ := hir.T(hir.OrderedSet, elem)
 				return &hir.Expr{Kind: hir.New, Node: l.node(n), Type: typ}
 			}
-		case "Map":
+		case "Map", "WeakMap":
 			k, ok1 := l.typeArgAt(n, 0)
 			v, ok2 := l.typeArgAt(n, 1)
 			if ok1 && ok2 {
@@ -2086,6 +2136,11 @@ func (l *lowerer) newExpression(n *ast.Node) *hir.Expr {
 			if a != nil && a.Type.Kind == hir.Optional && a.Type.Args[0].Kind == hir.Array {
 				return l.setFromOptionalArray(n, a)
 			}
+		}
+	}
+	if t := n.Expression(); l.unprunedFeatures && t != nil && t.Kind == ast.KindIdentifier && t.Text() == "Map" && len(n.Arguments()) == 1 && n.Arguments()[0].Kind != ast.KindSpreadElement {
+		if sym := l.resolve(t); sym != nil && l.librarySymbol(sym) && l.classOf(sym) == nil {
+			return l.mapFromIterable(n, n.Arguments()[0])
 		}
 	}
 	// new Array<T>(n): n still-undefined slots.
@@ -2257,6 +2312,20 @@ func (l *lowerer) binary(n *ast.Node) *hir.Expr {
 		return l.arithmetic(n, b, "-")
 	case ast.KindAsteriskToken:
 		return l.arithmetic(n, b, "*")
+	case ast.KindAsteriskAsteriskToken:
+		// Only literal integer powers fold; the binary64 result is exact
+		// when it stays within 2^53, so the folded literal is the JS value.
+		if b.Left.Kind == ast.KindNumericLiteral && b.Right.Kind == ast.KindNumericLiteral {
+			base, err1 := strconv.ParseInt(b.Left.Text(), 10, 64)
+			exp, err2 := strconv.ParseInt(b.Right.Text(), 10, 64)
+			if err1 == nil && err2 == nil && base >= 0 && exp >= 0 && exp <= 63 {
+				if v := math.Pow(float64(base), float64(exp)); v <= 1<<53 {
+					return hir.L(hir.T(hir.Number), v)
+				}
+			}
+		}
+		l.diagf(n, "unsupported-number", "exponentiation is lowered only for literal integer operands with an exact result")
+		return nil
 	case ast.KindPercentToken:
 		if b.Right.Kind == ast.KindNumericLiteral && b.Right.Text() == "2" {
 			x := l.expr(b.Left)
@@ -2349,7 +2418,20 @@ func (l *lowerer) binary(n *ast.Node) *hir.Expr {
 				return value
 			}
 		}
-		l.diagf(n, "unsupported-expr", "assignment expression needs a field reference")
+		if b.Left.Kind == ast.KindIdentifier {
+			if _, local := l.lookup(b.Left.Text()); local {
+				// A local target has no reference to evaluate first: store
+				// the RHS, then read the local back, which is the assigned
+				// value (nothing runs between the store and the read).
+				assign := l.assignment(n, b.Left, b.Right)
+				if assign == nil {
+					return nil
+				}
+				l.pendStmt(assign)
+				return l.expr(b.Left)
+			}
+		}
+		l.diagf(n, "unsupported-expr", "assignment expression needs a field or local reference")
 		return nil
 	case ast.KindQuestionQuestionEqualsToken:
 		return l.nullishAssignExpr(n)

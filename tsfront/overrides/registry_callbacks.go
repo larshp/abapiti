@@ -11,16 +11,10 @@ func registryDenseCallbacks() []Entry {
 			"this.scope.findClassDefinition(s)?.getImplementing().forEach(i => stack.push(i.name))": true,
 			"idef?.getImplementing().forEach(i => stack.push(i.name))":                              true,
 		}}},
-		{ID: "abaplint-dense-callback-Select.buildStructureType", Key: Key{"src/abap/5_syntax/expressions/select.ts", "Select.buildStructureType", "KindMethodDeclaration"}, SHA256: "ea16adcf1ab908a9489d8f2f6fe789f36abb6678a48b4d70d4af017074a09c0e", Rationale: "source-pinned dense arrays and stable membership: inline callback only reads receiver or replaces current slot; pushes affect a distinct stack/result; generalise later", Patterns: &Patterns{DenseCallbacks: map[string]bool{
-			"fields.every(f => isSimple.test(f.code))": true,
-		}}},
-		{ID: "abaplint-dense-callback-Select.buildTableType", Key: Key{"src/abap/5_syntax/expressions/select.ts", "Select.buildTableType", "KindMethodDeclaration"}, SHA256: "302e6a0988b10bb15205c9023170d621d32285d061edc7f820a6681ada3d0587", Rationale: "source-pinned dense arrays and stable membership: inline callback only reads receiver or replaces current slot; pushes affect a distinct stack/result; generalise later", Patterns: &Patterns{DenseCallbacks: map[string]bool{
-			"fields.every(f => isSimple.test(f.code))": true,
-		}}},
 		{ID: "abaplint-dense-callback-SQLIn.isRangeRow", Key: Key{"src/abap/5_syntax/expressions/sql_in.ts", "SQLIn.isRangeRow", "KindMethodDeclaration"}, SHA256: "bb78a13d6a6cb6d16d9b78183a145534af79816b79107217c7ebafc732d754f4", Rationale: "source-pinned dense arrays and stable membership: inline callback only reads receiver or replaces current slot; pushes affect a distinct stack/result; generalise later", Patterns: &Patterns{DenseCallbacks: map[string]bool{
 			"RANGE_COMPONENTS.every(c => rowType.getComponentByName(c) !== undefined)": true,
 		}}},
-		{ID: "abaplint-dense-callback-Loop.runSyntax", Key: Key{"src/abap/5_syntax/statements/loop.ts", "Loop.runSyntax", "KindMethodDeclaration"}, SHA256: "1c9442d9091603c3f3c4fde89977987c1861a1c4c98669e5066f7a9c0763783c", Rationale: "source-pinned dense arrays and stable membership: inline callback only reads receiver or replaces current slot; pushes affect a distinct stack/result; generalise later", Patterns: &Patterns{DenseCallbacks: map[string]bool{
+		{ID: "abaplint-dense-callback-Loop.runSyntax", Key: Key{"src/abap/5_syntax/statements/loop.ts", "Loop.runSyntax", "KindMethodDeclaration"}, SHA256: "20736d409b880167b6bab63e8c0042b8df2027950402189a9ca8b3bf41fd7128", Rationale: "source-pinned dense arrays and stable membership: inline callback only reads receiver or replaces current slot; pushes affect a distinct stack/result; generalise later", Patterns: &Patterns{DenseCallbacks: map[string]bool{
 			"compares.find(c => c === keyField.toUpperCase() + \" IS INITIAL\")": true,
 		}}},
 		{ID: "abaplint-dense-callback-ABAPFile.getTokens", Key: Key{"src/abap/abap_file.ts", "ABAPFile.getTokens", "KindMethodDeclaration"}, SHA256: "fdc92007edfeaa19910f8feaa223346f0f7918a8c8d5c231af513ced1a88086c", Rationale: "source-pinned dense arrays and stable membership: inline callback only reads receiver or replaces current slot; pushes affect a distinct stack/result; generalise later", Patterns: &Patterns{DenseCallbacks: map[string]bool{
@@ -32,11 +26,8 @@ func registryDenseCallbacks() []Entry {
 		{ID: "abaplint-dense-callback-ImplementMethods.findInterfaceMethods", Key: Key{"src/rules/implement_methods.ts", "ImplementMethods.findInterfaceMethods", "KindMethodDeclaration"}, SHA256: "0ec78c773de189e9727adb08e7ce66b15f807764b56f1aa9661521a15c14b746", Rationale: "source-pinned dense arrays and stable membership: inline callback only reads receiver or replaces current slot; pushes affect a distinct stack/result; generalise later", Patterns: &Patterns{DenseCallbacks: map[string]bool{
 			"sup.methods.forEach(m => {\n          methods.push({objectName: sup.name, method: m});\n        })": true,
 		}}},
-		{ID: "abaplint-dense-callback-Catch.runSyntax", Key: Key{"src/abap/5_syntax/statements/catch.ts", "Catch.runSyntax", "KindMethodDeclaration"}, SHA256: "4f8f21e98eeeae98acd365c4d6892e14e5209123787172b31c288c6a3882bf31", Rationale: "classNames is Array.from of a Set<string>: dense and not mutated; the callback only reads the scope, so an absent result means no element matched", Patterns: &Patterns{DenseCallbacks: map[string]bool{
+		{ID: "abaplint-dense-callback-Catch.runSyntax", Key: Key{"src/abap/5_syntax/statements/catch.ts", "Catch.runSyntax", "KindMethodDeclaration"}, SHA256: "306e602634666634b1201c4f67621acdd8c7626746c89769bb58901bf11c9b21", Rationale: "classNames is Array.from of a Set<string>: dense and not mutated; the callback only reads the scope, so an absent result means no element matched", Patterns: &Patterns{DenseCallbacks: map[string]bool{
 			"classNames.find(name => input.scope.findClassDefinition(name) === undefined)": true,
-		}}},
-		{ID: "abaplint-dense-callback-Catch.findCommonSuperclass", Key: Key{"src/abap/5_syntax/statements/catch.ts", "Catch.findCommonSuperclass", "KindMethodDeclaration"}, SHA256: "7bff4859c41356390913e1ff9f90c7bb191878341a06f8930683e211560f382f", Rationale: "lineages and each lineage are fresh dense arrays built only by push before the search; nested callbacks only read names and never change array membership", Patterns: &Patterns{DenseCallbacks: map[string]bool{
-			"lineages.every(lineage =>\n      lineage.some(item => item.getName().toUpperCase() === candidate.getName().toUpperCase()))": true,
 		}}},
 		{ID: "abaplint-select-single-full-key-default-conf", Key: Key{"src/rules/select_single_full_key.ts", "SelectSingleFullKey.getConfig", "KindMethodDeclaration"}, SHA256: "b86b0823577309d8039eb10ba09ba8a187bfd82e8c5930ff869cbeb99080da32", Rationale: "the default literal {allowPseudo: true} equals a fresh SelectSingleFullKeyConf: exclude is read from the registry config, and an undefined severity defaults to Error in Issue.atRange", Patterns: &Patterns{Expressions: map[string]func() *hir.Expr{
 			"{\n        allowPseudo: true,\n      }": func() *hir.Expr {
@@ -45,6 +36,20 @@ func registryDenseCallbacks() []Entry {
 		}}},
 		{ID: "abaplint-artifacts-rules-filter", Key: Key{"src/artifacts_rules.ts", "ArtifactsRules.getRules", "KindMethodDeclaration"}, SHA256: "63be4ae807c921245dc2dbdc12ecf569e25639e29ee180013b910335db5b2b44", Rationale: "Rules exports rule classes and their configuration classes; JavaScript constructs each export and keeps those with getMetadata (the IRule implementations). ABAP cannot hold a configuration object in an IRule variable, so each export is constructed as an object and kept when it implements IRule; same order, same members", Patterns: &Patterns{Statements: map[string]func() *hir.Stmt{
 			"for (const key in Rules) {\n      if (typeof list[key] === \"function\") {\n        const rule: IRule = new list[key]();\n// note that configuration is also exported from rules\n        if (rule.getMetadata !== undefined) {\n          ret.push(rule);\n        }\n      }\n    }": artifactsRulesLoop,
+		}}},
+		{ID: "abaplint-set-foreach-Renamer.renameBySettings", Key: Key{"src/objects/rename/renamer.ts", "Renamer.renameBySettings", "KindMethodDeclaration"}, SHA256: "4abe1299aa143d643a8d57ff08f32d435f50a24b6fdd02971c7e430fb970d4a6", Rationale: "each callback adds to the sets of the local result, created in this method and never passed to renameLiterals/renameURLs, so it never changes the membership of the iterated r.* set; a value snapshot visits the same elements", Patterns: &Patterns{DenseCallbacks: map[string]bool{
+			"r.deletedFiles.forEach(f => result.deletedFiles.add(f))": true,
+			"r.addedFiles.forEach(f => result.addedFiles.add(f))":     true,
+			"r.updatedFiles.forEach(f => result.updatedFiles.add(f))": true,
+		}}},
+		{ID: "abaplint-map-forof-SortedKeyWrite.leave", Key: Key{"src/abap/5_syntax/_sorted_key_write.ts", "SortedKeyWrite.leave", "KindMethodDeclaration"}, SHA256: "4146cf39afff498f0b9f7864b549dffedfb56df61bc2ffc0c43fdea8b125a4fe", Rationale: "the body only deletes the visited key; no entry is added during iteration, so a key snapshot with a has-check visits the same entries as the live Map iterator", Patterns: &Patterns{DenseCallbacks: map[string]bool{
+			"for (const [identifier, binding] of this.bindings)": true,
+		}}},
+		{ID: "abaplint-map-forof-StaticCallViaInstance.runParsed", Key: Key{"src/rules/static_call_via_instance.ts", "StaticCallViaInstance.runParsed", "KindMethodDeclaration"}, SHA256: "7ba2538a9d16e520182deaa236e2814052b56c741505f995a0486e97c6a08b2f", Rationale: "the body reads method.isStatic() and adds to the separate local staticMethodCalls set; the iterated map is never written", Patterns: &Patterns{DenseCallbacks: map[string]bool{
+			"for (const [key, method] of methodReferences(new SyntaxLogic(this.reg, obj).run().spaghetti.getTop(), file.getFilename()))": true,
+		}}},
+		{ID: "abaplint-map-forof-unused-variables-WorkArea.removeReferenced", Key: Key{"src/rules/unused_variables.ts", "WorkArea.removeReferenced", "KindMethodDeclaration"}, SHA256: "1ddd1ae5b1fd2ad19a73790a6a08eca9bb19b67051521b5b210ca6e077945cb5", Rationale: "the body reads the ReadonlyMap counts and only deletes the visited key from workarea; no entry is added during iteration", Patterns: &Patterns{DenseCallbacks: map[string]bool{
+			"for (const [key, entry] of this.workarea)": true,
 		}}},
 		{ID: "abaplint-checked-cast-UnknownTypes.traverse", Key: Key{"src/rules/unknown_types.ts", "UnknownTypes.traverse", "KindMethodDeclaration"}, SHA256: "1839f90560822532c74d59d0cb24ca5a9fd014f7f6f6406bc13270e39f45e0f8", Rationale: "the assertion sits under `r.resolved.getType() instanceof UnknownType` in the same condition; TypedIdentifier.getType is a plain field read with no override, so the downcast is proven and ?= never raises", Patterns: &Patterns{CheckedCasts: map[string]bool{
 			"r.resolved.getType() as UnknownType": true,

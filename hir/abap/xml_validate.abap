@@ -294,7 +294,7 @@ CREATE OBJECT parser.
 parser->input = text.
 WHILE i < strlen( text ).
 start = i.
-WHILE jswhite( parser->at( i ) ) = abap_true.
+WHILE white( parser->at( i ) ) = abap_true.
 i = i + 1.
 ENDWHILE.
 spaces = i - start.
@@ -306,12 +306,12 @@ i = i + 1.
 CONTINUE.
 ENDIF.
 name_start_pos = i.
-WHILE i < strlen( text ) AND jswhite( parser->at( i ) ) = abap_false AND parser->at( i ) <> 61.
+WHILE i < strlen( text ) AND white( parser->at( i ) ) = abap_false AND parser->at( i ) <> 61.
 i = i + 1.
 ENDWHILE.
 name = parser->cut( start = name_start_pos finish = i ).
 after_name = i.
-WHILE jswhite( parser->at( i ) ) = abap_true.
+WHILE white( parser->at( i ) ) = abap_true.
 i = i + 1.
 ENDWHILE.
 equal = abap_false.
@@ -322,7 +322,7 @@ ELSE.
 i = after_name.
 ENDIF.
 after_equal = i.
-WHILE jswhite( parser->at( i ) ) = abap_true.
+WHILE white( parser->at( i ) ) = abap_true.
 i = i + 1.
 ENDWHILE.
 quote = parser->at( i ).

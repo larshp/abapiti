@@ -453,6 +453,13 @@ func (l *lowerer) expressionStatement(n *ast.Node) *hir.Stmt {
 			if u.Operator == ast.KindMinusMinusToken {
 				op = "-"
 			}
+			if target.Kind == hir.RuntimeOp && target.Op == "regexp.setLastIndex" {
+				// re.lastIndex++: read the index once, store it plus one.
+				recv := l.tempInit(n, target.X.Type, target.X)
+				number := hir.T(hir.Number)
+				next := &hir.Expr{Kind: hir.Binary, Node: l.node(n), Type: number, Op: op, X: l.coerce(l.rtOp("regexp.lastIndex", recv, hir.T(hir.I32)), number), Y: hir.L(number, 1)}
+				return &hir.Stmt{Kind: hir.ExprStmt, Node: l.node(n), X: l.rtOp("regexp.setLastIndex", recv, hir.T(hir.Void), next)}
+			}
 			return &hir.Stmt{Kind: hir.Assign, Node: l.node(n), X: target, Y: &hir.Expr{Kind: hir.Binary, Node: l.node(n), Type: target.Type, Op: op, X: target, Y: hir.L(target.Type, 1)}}
 		}
 	}
@@ -464,6 +471,37 @@ func (l *lowerer) expressionStatement(n *ast.Node) *hir.Stmt {
 		case ast.KindQuestionQuestionEqualsToken:
 			test, _ := l.nullishAssign(n)
 			return test
+		case ast.KindBarBarEqualsToken, ast.KindAmpersandAmpersandEqualsToken:
+			// `a ||= b` assigns only when a is falsy (`&&=` when truthy);
+			// the target reference is a plain local here, so it is read once.
+			if b.Left.Kind != ast.KindIdentifier {
+				l.diagf(n, "unsupported-expr", "logical assignment is lowered for local targets only")
+				return nil
+			}
+			if _, local := l.lookup(b.Left.Text()); !local {
+				l.diagf(n, "unsupported-expr", "logical assignment is lowered for local targets only")
+				return nil
+			}
+			current := l.expr(b.Left)
+			if current == nil {
+				return nil
+			}
+			test := l.toBool(b.Left, current)
+			if b.OperatorToken.Kind == ast.KindBarBarEqualsToken {
+				test = &hir.Expr{Kind: hir.Unary, Node: l.node(n), Op: "!", Type: hir.T(hir.Bool), X: test}
+			}
+			// RHS prerequisites run only on the assigning branch.
+			saved := l.pend
+			l.pend = nil
+			l.push()
+			assign := l.assignment(n, b.Left, b.Right)
+			l.pop()
+			body := append(l.pend, assign)
+			l.pend = saved
+			if assign == nil {
+				return nil
+			}
+			return &hir.Stmt{Kind: hir.If, Node: l.node(n), X: test, Body: hir.B(body...)}
 		case ast.KindPlusEqualsToken, ast.KindMinusEqualsToken, ast.KindAsteriskEqualsToken:
 			op := map[ast.Kind]string{
 				ast.KindPlusEqualsToken: "+", ast.KindMinusEqualsToken: "-", ast.KindAsteriskEqualsToken: "*"}[b.OperatorToken.Kind]
@@ -749,6 +787,9 @@ func (l *lowerer) forOfStatement(n *ast.Node) *hir.Stmt {
 	if x.Type.Kind == hir.OrderedSet {
 		x = l.rtOp("set.values", x, hir.T(hir.Array, x.Type.Args[0]))
 	}
+	if x.Type.Kind == hir.OrderedMap && decls[0].Name().Kind == ast.KindArrayBindingPattern {
+		return l.mapEntriesForOf(n, decls[0].Name(), x)
+	}
 	if x.Type.Kind == hir.Dynamic {
 		// A tagged iterable (including a JSON array with an empty fallback)
 		// needs a checked array view before HIR can iterate its elements.
@@ -848,4 +889,66 @@ func (l *lowerer) isHostProcessCall(n *ast.Node) bool {
 		}
 	}
 	return true
+}
+
+// mapEntriesForOf lowers `for (const [k, v] of map)`. A Map iterator is live:
+// entries deleted before their visit are skipped (kept here by a has-check on
+// a key snapshot) and entries added during the loop are visited, which a
+// snapshot is not. So the loop must be certified by an enclosing override
+// (Patterns.DenseCallbacks keyed by the loop header) to add no entries.
+func (l *lowerer) mapEntriesForOf(n, pattern *ast.Node, x *hir.Expr) *hir.Stmt {
+	f := n.AsForInOrOfStatement()
+	header := l.file.Text()[scanner.GetTokenPosOfNode(n, l.file, false):f.Expression.End()] + ")"
+	certified := false
+	for parent := n; parent != nil && !certified; parent = parent.Parent {
+		if e, ok := l.overrides[parent]; ok && e.Patterns != nil && e.Patterns.DenseCallbacks[header] {
+			l.diagf(n, "note-override", "%s: %s", e.ID, e.Rationale)
+			certified = true
+		}
+	}
+	if !certified {
+		l.diagf(n, "unsupported-statement", "for-of over a Map needs a certified loop that adds no entries")
+		return nil
+	}
+	elements := pattern.AsBindingPattern().Elements.Nodes
+	if len(elements) > 2 {
+		l.diagf(n, "unsupported-statement", "Map entry destructuring takes at most two elements")
+		return nil
+	}
+	keyT, valT := x.Type.Args[0], x.Type.Args[1]
+	recv := l.tempInit(n, x.Type, x)
+	l.serial++
+	key := hir.V("k"+itoa(l.serial), keyT)
+	l.push()
+	l.declare(key.Name, keyT)
+	var binds []*hir.Stmt
+	for i, el := range elements {
+		if el.Kind == ast.KindOmittedExpression {
+			continue
+		}
+		name := el.Name()
+		if name == nil || name.Kind != ast.KindIdentifier || el.Initializer() != nil || el.AsBindingElement().DotDotDotToken != nil {
+			l.pop()
+			l.diagf(el, "unsupported-statement", "Map entry destructuring needs plain identifiers")
+			return nil
+		}
+		var value *hir.Expr = key
+		typ := keyT
+		if i == 1 {
+			typ = valT
+			value = &hir.Expr{Kind: hir.Narrow, Node: l.node(el), Type: valT, X: l.rtOp("map.get", recv, hir.T(hir.Optional, valT), key)}
+			if valT.Kind == hir.Optional {
+				value = l.rtOp("map.get", recv, valT, key)
+			}
+		}
+		l.declare(name.Text(), typ)
+		binds = append(binds, &hir.Stmt{Kind: hir.VarDecl, Node: l.node(el), Name: name.Text(), Type: typ, X: value})
+	}
+	body := l.scopeBlock(f.Statement)
+	l.pop()
+	if body == nil {
+		return nil
+	}
+	visit := &hir.Stmt{Kind: hir.If, Node: l.node(n), X: l.rtOp("map.has", recv, hir.T(hir.Bool), key), Body: hir.B(append(binds, body)...)}
+	return &hir.Stmt{Kind: hir.ForEach, Node: l.node(n), Name: key.Name, Type: keyT, X: l.rtOp("map.keys", recv, hir.T(hir.Array, keyT)), Body: hir.B(visit)}
 }

@@ -5,7 +5,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 
-export const upstreamPin = "577f875ebec44cfaf64841cfe71c8ab8dc32622e";
+export const upstreamPin = "2aaa36933fa99d97e0ec7483e12cc6e32831c34d";
 export function verifyUpstream(repository) {
  const git = (...args) => execFileSync("git", ["-C", repository, ...args], {encoding:"utf8"}).trim();
  if (git("rev-parse", "HEAD") !== upstreamPin) throw new Error(`oracle upstream must be ${upstreamPin}`);

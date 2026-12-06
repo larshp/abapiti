@@ -3592,5 +3592,71 @@
         "col": 5
       }
     }
+  },
+  {
+    "input": "<a b=\"1\" c=\"2\"/>",
+    "result": {
+      "err": {
+        "code": "InvalidAttr",
+        "msg": "Attribute ' c' has no space in starting.",
+        "line": 1,
+        "col": 9
+      }
+    }
+  },
+  {
+    "input": "<a b=\"1\"　/>",
+    "result": {
+      "err": {
+        "code": "InvalidAttr",
+        "msg": "Attribute '　' has no space in starting.",
+        "line": 1,
+        "col": 9
+      }
+    }
+  },
+  {
+    "input": "<a b =\"1\"/>",
+    "result": {
+      "err": {
+        "code": "InvalidAttr",
+        "msg": "Attribute 'b ' is an invalid name.",
+        "line": 1,
+        "col": 4
+      }
+    }
+  },
+  {
+    "input": "<a b= \"1\"/>",
+    "result": {
+      "err": {
+        "code": "InvalidAttr",
+        "msg": "Attribute 'b' is without value.",
+        "line": 1,
+        "col": 4
+      }
+    }
+  },
+  {
+    "input": "<a b=\"1\" c=\"2\"></a>",
+    "result": {
+      "err": {
+        "code": "InvalidAttr",
+        "msg": "Attribute ' c' has no space in starting.",
+        "line": 1,
+        "col": 9
+      }
+    }
+  },
+  {
+    "input": "<a  =b=\"1\"/>",
+    "result": {
+      "err": {
+        "code": "InvalidAttr",
+        "msg": "Attribute 'b' has no space in starting.",
+        "line": 1,
+        "col": 6
+      }
+    }
   }
 ]

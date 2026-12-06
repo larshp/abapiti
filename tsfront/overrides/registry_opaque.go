@@ -30,15 +30,15 @@ func registryOpaqueSignatures() []Entry {
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 			"WorkspaceEdit":    hir.Ref(hir.RootObject),
 		}}},
-		{ID: "abaplint-opaque-src-objects-rename-rename-global-class-ts-RenameGlobalClass", Key: Key{"src/objects/rename/rename_global_class.ts", "RenameGlobalClass", "KindClassDeclaration"}, SHA256: "ac8747d200260869609be2f7c16990c0697de5a8d31b7d9fa6e0a0a2037990a1", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
+		{ID: "abaplint-opaque-src-objects-rename-rename-global-class-ts-RenameGlobalClass", Key: Key{"src/objects/rename/rename_global_class.ts", "RenameGlobalClass", "KindClassDeclaration"}, SHA256: "a0d0ecd5fe4ec0f22c36485415ab0e052af3d58838ac04f27f6d9a9ee4ac0c0c", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 			"WorkspaceEdit":    hir.Ref(hir.RootObject),
 		}}},
-		{ID: "abaplint-opaque-src-objects-rename-rename-global-interface-ts-RenameGlobalInterface", Key: Key{"src/objects/rename/rename_global_interface.ts", "RenameGlobalInterface", "KindClassDeclaration"}, SHA256: "9d59db8fdd4ff47f745a46bfcb1a4be5d3305ef6ce146edcd55776b606fc6aec", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
+		{ID: "abaplint-opaque-src-objects-rename-rename-global-interface-ts-RenameGlobalInterface", Key: Key{"src/objects/rename/rename_global_interface.ts", "RenameGlobalInterface", "KindClassDeclaration"}, SHA256: "99f3a49615cf7164e5c90b039b5554508f7dbbd4d8e99bec7d89cbcbee33ed7e", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 			"WorkspaceEdit":    hir.Ref(hir.RootObject),
 		}}},
-		{ID: "abaplint-opaque-src-objects-rename-rename-icf-service-ts-RenameICFService", Key: Key{"src/objects/rename/rename_icf_service.ts", "RenameICFService", "KindClassDeclaration"}, SHA256: "1636844fa8145b5e3cd7feb5146cf7e91e1d48ca2d19b8fdbb09e40159997f91", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
+		{ID: "abaplint-opaque-src-objects-rename-rename-icf-service-ts-RenameICFService", Key: Key{"src/objects/rename/rename_icf_service.ts", "RenameICFService", "KindClassDeclaration"}, SHA256: "c2123a0e1a66178b03e052f8c5d1af97fa7b170c3fcd2b40fe6b552a5b5cecc1", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 			"WorkspaceEdit":    hir.Ref(hir.RootObject),
 		}}},
@@ -50,7 +50,7 @@ func registryOpaqueSignatures() []Entry {
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 			"WorkspaceEdit":    hir.Ref(hir.RootObject),
 		}}},
-		{ID: "abaplint-opaque-src-objects-rename-rename-table-ts-RenameTable", Key: Key{"src/objects/rename/rename_table.ts", "RenameTable", "KindClassDeclaration"}, SHA256: "8e46a83b69b8d27388119ae98faf4a3221523997fcf26f280950c43404e5d77d", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
+		{ID: "abaplint-opaque-src-objects-rename-rename-table-ts-RenameTable", Key: Key{"src/objects/rename/rename_table.ts", "RenameTable", "KindClassDeclaration"}, SHA256: "d1af6993ca0f017f8a781c1649e90055f689a8897e0cfb0cdfb20d722c009955", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 			"WorkspaceEdit":    hir.Ref(hir.RootObject),
 		}}},
@@ -58,11 +58,11 @@ func registryOpaqueSignatures() []Entry {
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 			"WorkspaceEdit":    hir.Ref(hir.RootObject),
 		}}},
-		{ID: "abaplint-opaque-src-objects-rename-renamer-ts-Renamer", Key: Key{"src/objects/rename/renamer.ts", "Renamer", "KindClassDeclaration"}, SHA256: "8374920374d788896cbae5e5cea96fa220a973f85fc69529dbc130b8fc994511", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
+		{ID: "abaplint-opaque-src-objects-rename-renamer-ts-Renamer", Key: Key{"src/objects/rename/renamer.ts", "Renamer", "KindClassDeclaration"}, SHA256: "e2b38a58c9762e79fdcb5df12ca2bd618e22631b2b5055deecd4a3a45f9ce1ab", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 			"WorkspaceEdit":    hir.Ref(hir.RootObject),
 		}}},
-		{ID: "abaplint-opaque-src-objects-rename-renamer-helper-ts-RenamerHelper", Key: Key{"src/objects/rename/renamer_helper.ts", "RenamerHelper", "KindClassDeclaration"}, SHA256: "81fa38246130e135879e1f87499f140d407e0b6453479d9f664ecafce5ffd0bc", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
+		{ID: "abaplint-opaque-src-objects-rename-renamer-helper-ts-RenamerHelper", Key: Key{"src/objects/rename/renamer_helper.ts", "RenamerHelper", "KindClassDeclaration"}, SHA256: "d790687874ca28089416acdf9410dd348b94b2f189ae8dd4c1c5196e9b909aae", Rationale: "external LSP result retained as opaque reference; excluded bodies keep coverage traps and any field use remains blocking; generalise later", Patterns: &Patterns{Annotations: map[string]hir.Type{
 			"TextDocumentEdit": hir.Ref(hir.RootObject),
 		}}},
 		{ID: "abaplint-debug-trap-ABAPObject", Key: Key{"src/objects/_abap_object.ts", "ABAPObject", "KindMethodDeclaration"}, SHA256: "203e3d6d63879b5cea1b485ee17afa14b5dd09ed0427ff532794de246f80758d", Rationale: "symbol debug inspector outside the executed workloads retains a located coverage trap; generalise later", Method: func() *hir.Method {

@@ -55,7 +55,7 @@ export function materializeRegistryClosure(outArg, upstreamArg, options = {}) {
   mkdirSync(dirname(dst), {recursive:true});
   copyFileSync(source.file.startsWith("runtime/") ? join(runtime, source.file.slice(8)) : join(root, source.file), dst);
  }
- symlinkSync(join(upstream, "packages/core/node_modules"), join(out, "node_modules"), "dir");
+ symlinkSync(join(upstream, "packages/core/node_modules"), join(out, "node_modules"), process.platform === "win32" ? "junction" : "dir");
  const compilerOptions = {module:"commonjs",target:"es2020",lib:["es2020"],noEmit:true,skipLibCheck:true,
   strictNullChecks:true,strictFunctionTypes:true,noImplicitAny:true,strictPropertyInitialization:false};
  if (runtime) Object.assign(compilerOptions, {types:[],baseUrl:".", paths:{chai:["runtime/chai.ts"],mocha:["runtime/mocha.ts"]}});

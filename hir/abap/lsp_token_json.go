@@ -44,14 +44,24 @@ func (e *emitter) lspTokenJSONOrder(c *hir.Class) ([]string, bool) {
 			}
 		}
 		var declared, assigned []string
+		optional := map[string]bool{}
 		for _, f := range p.Fields {
 			if !f.Static {
 				// Native deletion refuses required slots. Deletable slots can
 				// be reinserted in a different order, which this certificate
 				// does not track; keep those layouts outside its domain.
 				typ := e.semanticFieldType(p, f)
-				if typ.Kind == hir.Optional || typ.Kind == hir.Dynamic {
+				if typ.Kind == hir.Dynamic {
 					return nil, false
+				}
+				// A readonly optional reference can be neither deleted nor
+				// reassigned, so its key is never reinserted: absent it is
+				// omitted like JS undefined, present it keeps its place.
+				if typ.Kind == hir.Optional && !(f.Readonly && typ.Args[0].IsRef()) {
+					return nil, false
+				}
+				if typ.Kind == hir.Optional {
+					optional[f.Name] = true
 				}
 				if strings.HasPrefix(f.Name, "#") || f.Name == "__proto__" {
 					return nil, false
@@ -65,11 +75,33 @@ func (e *emitter) lspTokenJSONOrder(c *hir.Class) ([]string, bool) {
 		}
 		valid, superCalls := true, 0
 		var safeValue func(*hir.Expr) bool
+		// Inlined calls carry statements that only bind fresh locals
+		// (`inl_self = start`); they cannot observe or publish this.
+		var safeStmt func(*hir.Stmt) bool
+		safeStmt = func(s *hir.Stmt) bool {
+			if s == nil {
+				return true
+			}
+			switch s.Kind {
+			case hir.Block:
+				for _, child := range s.List {
+					if !safeStmt(child) {
+						return false
+					}
+				}
+				return true
+			case hir.VarDecl:
+				return safeValue(s.X)
+			case hir.Assign:
+				return s.X != nil && s.X.Kind == hir.Local && safeValue(s.Y)
+			}
+			return false
+		}
 		safeValue = func(x *hir.Expr) bool {
 			if x == nil {
 				return true
 			}
-			if x.Kind == hir.This || x.Stmt != nil {
+			if x.Kind == hir.This || !safeStmt(x.Stmt) {
 				return false
 			}
 			if !safeValue(x.X) || !safeValue(x.Y) || !safeValue(x.Z) {
@@ -98,6 +130,18 @@ func (e *emitter) lspTokenJSONOrder(c *hir.Class) ([]string, bool) {
 					return
 				}
 				assigned = append(assigned, s.X.Name)
+			case hir.If:
+				// `if (cond) { this.optional = value; }`: the key exists only
+				// when assigned, in the same place either way.
+				body := s.Body
+				if body != nil && body.Kind == hir.Block && len(body.List) == 1 {
+					body = body.List[0]
+				}
+				if s.Else != nil || !safeValue(s.X) || body == nil || body.Kind != hir.Assign || body.X == nil || body.X.Kind != hir.FieldGet || body.X.X == nil || body.X.X.Kind != hir.This || !optional[body.X.Name] || !safeValue(body.Y) {
+					valid = false
+					return
+				}
+				assigned = append(assigned, body.X.Name)
 			case hir.ExprStmt:
 				if s.X == nil || s.X.Kind != hir.SuperCall || superCalls != 0 || len(assigned) != 0 || !safeValue(s.X) {
 					valid = false

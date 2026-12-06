@@ -25,7 +25,7 @@ func (l *lowerer) assignRecords(n *ast.Node) *hir.Expr {
 			typ = typ.Args[0]
 		}
 		checked := l.ck.GetNonNullableType(l.ck.GetTypeAtLocation(arg))
-		isMap := checked != nil && checked.Symbol() != nil && (checked.Symbol().Name == "Map" || checked.Symbol().Name == "ReadonlyMap")
+		isMap := checked != nil && checked.Symbol() != nil && libraryMapName(checked.Symbol().Name)
 		if isMap || typ.Kind != hir.OrderedMap || typ.Args[0].Kind != hir.String || index > 0 && !typ.Equal(targetType) {
 			l.diagf(n, "unsupported-call", "Object.assign supports matching string-keyed records only")
 			return nil

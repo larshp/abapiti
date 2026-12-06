@@ -571,8 +571,8 @@ jobs:
         run: |
           mkdir -p .tmp
           git clone --filter=blob:none https://github.com/abaplint/abaplint.git .tmp/abaplint
-          git -C .tmp/abaplint fetch origin 577f875ebec44cfaf64841cfe71c8ab8dc32622e
-          git -C .tmp/abaplint checkout 577f875ebec44cfaf64841cfe71c8ab8dc32622e
+          git -C .tmp/abaplint fetch origin 2aaa36933fa99d97e0ec7483e12cc6e32831c34d
+          git -C .tmp/abaplint checkout 2aaa36933fa99d97e0ec7483e12cc6e32831c34d
           cd .tmp/abaplint
           npm ci --ignore-scripts
           npm ci --ignore-scripts --prefix packages/core

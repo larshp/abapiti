@@ -1,6 +1,6 @@
 package golang
 
-// Default-options port of fast-xml-parser 5.10.1 src/validator.js and its
+// Default-options port of fast-xml-parser 5.12.0 src/validator.js and its
 // name grammar. Retains upstream acceptance quirks and UTF-16 positions.
 // Copyright (c) 2017 Amit Kumar Gupta; MIT (see testdata/xml-validator/LICENSE).
 const xmlValidationRuntimeSource = `
@@ -8,7 +8,6 @@ type xmlValidation struct { input jsString }
 type xmlOpenTag struct { name jsString; pos int32 }
 func (v xmlValidation) at(i int32) int32 { if i<0 || i>=v.input.length() {return -1};return v.input.charCodeAt(i) }
 func xmlWhite(c int32) bool {return c==32 || c==9 || c==10 || c==13}
-func xmlJSWhite(c int32) bool {return xmlWhite(c)||c==11||c==12||c==160||c==0x1680||c>=0x2000&&c<=0x200a||c==0x2028||c==0x2029||c==0x202f||c==0x205f||c==0x3000||c==0xfeff}
 func xmlNameStart(c int32) bool {
  return c==58||c==95||c>=65&&c<=90||c>=97&&c<=122||c>=0xc0&&c<=0xd6||c>=0xd8&&c<=0xf6||c>=0xf8&&c<=0x2ff||c>=0x370&&c<=0x37d||c>=0x37f&&c<=0x1fff||c>=0x200c&&c<=0x200d||c>=0x2070&&c<=0x218f||c>=0x2c00&&c<=0x2fef||c>=0x3001&&c<=0xd7ff||c>=0xf900&&c<=0xfdcf||c>=0xfdf0&&c<=0xfffd
 }
@@ -50,17 +49,19 @@ func (v xmlValidation) comment(i int32) int32 {
  return i
 }
 type xmlAttrError struct {msg string;pos int32}
-// Scanner for (\s*)([^\s=]+)(\s*=)?(\s*(['"])([\s\S]*?)\5)?.
-// Like the upstream unanchored global regexp, unmatched '=' is skipped.
+// Port of scanAttributeTokens: leading whitespace, a name up to whitespace
+// or '=', an optional '=', an optional quoted value. Whitespace is only
+// space, tab, LF and CR (5.10.1's regexp used JS \s). A '=' with no name
+// before it is skipped.
 func xmlValidateAttrs(s jsString) *xmlAttrError {
  names:=map[jsString]bool{};v:=xmlValidation{s}
  for i:=int32(0);i<s.length(); {
-  start:=i;for xmlJSWhite(v.at(i)) {i++};spaces:=i-start
+  start:=i;for xmlWhite(v.at(i)) {i++};spaces:=i-start
   if i>=s.length() {break};if v.at(i)==61 {i++;continue}
-  nameStart:=i;for i<s.length()&&!xmlJSWhite(v.at(i))&&v.at(i)!=61 {i++};name:=s[2*nameStart:2*i]
-  afterName:=i;for xmlJSWhite(v.at(i)) {i++};equal:=v.at(i)==61
+  nameStart:=i;for i<s.length()&&!xmlWhite(v.at(i))&&v.at(i)!=61 {i++};name:=s[2*nameStart:2*i]
+  afterName:=i;for xmlWhite(v.at(i)) {i++};equal:=v.at(i)==61
   if equal {i++} else {i=afterName}
-  afterEqual:=i;for xmlJSWhite(v.at(i)) {i++};quote:=v.at(i);value:=false
+  afterEqual:=i;for xmlWhite(v.at(i)) {i++};quote:=v.at(i);value:=false
   if quote==34||quote==39 {j:=i+1;for j<s.length()&&v.at(j)!=quote {j++};if j<s.length() {value=true;i=j+1} else {i=afterEqual}} else {i=afterEqual}
   msg:="";n:=name.String()
   if spaces==0 {msg="Attribute '"+n+"' has no space in starting."} else if equal&&!value {msg="Attribute '"+n+"' is without value."} else if !equal {msg="boolean attribute '"+n+"' is not allowed."} else if !xmlValidName(name) {msg="Attribute '"+n+"' is an invalid name."} else if names[name] {msg="Attribute '"+n+"' is repeated."}

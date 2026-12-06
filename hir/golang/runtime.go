@@ -318,6 +318,8 @@ func sha1Hex(s jsString) jsString {sum:=sha1.Sum([]byte(s.String()));return str(
 func integerString(x int64) jsString     { return str(strconv.FormatInt(x, 10)) }
 func numberRemainder2(x float64) float64 { return math.Mod(x, 2) }
 func numberCeil(x float64) float64 { return math.Ceil(x) }
+func numberFloor(x float64) float64 { return math.Floor(x) }
+func numberAbs(x float64) float64 { return math.Abs(x) }
 func dynString(d *dynamic) jsString {
 	if d == nil || d.Tag != 1 {
 		panic(newRangeFault())

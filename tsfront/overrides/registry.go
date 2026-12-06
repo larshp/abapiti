@@ -29,6 +29,12 @@ type Patterns struct {
 	// downcasts the source has already proven (an enclosing instanceof of the
 	// same pure expression); they lower to ABAP's checked ?=.
 	CheckedCasts map[string]bool
+	// Sentinels names module constants that are frozen shared empty
+	// containers used for copy-on-write: `X as T` allocates a fresh empty T and
+	// `c === X` is false, as if every instance had owned its container from the
+	// start. Certified only where nothing outside the setters writes the
+	// container and identity with X is never observed elsewhere.
+	Sentinels map[string]bool
 	// SourceGuard pins a dependency used in an adapter safety proof.
 	SourceGuard bool
 }
@@ -131,7 +137,7 @@ func (r *Registry) Inventory() []Entry {
 
 func builderCount(e Entry) int {
 	n := 0
-	if e.Patterns != nil && (len(e.Patterns.Expressions) > 0 || len(e.Patterns.Statements) > 0 || len(e.Patterns.Annotations) > 0 || len(e.Patterns.DenseCallbacks) > 0 || len(e.Patterns.CheckedCasts) > 0 || len(e.Patterns.MatchTests) > 0 || len(e.Patterns.StaticInitializers) > 0 || e.Patterns.SourceGuard) {
+	if e.Patterns != nil && (len(e.Patterns.Expressions) > 0 || len(e.Patterns.Statements) > 0 || len(e.Patterns.Annotations) > 0 || len(e.Patterns.DenseCallbacks) > 0 || len(e.Patterns.CheckedCasts) > 0 || len(e.Patterns.MatchTests) > 0 || len(e.Patterns.StaticInitializers) > 0 || len(e.Patterns.Sentinels) > 0 || e.Patterns.SourceGuard) {
 		n++
 	}
 	if e.Result != nil {

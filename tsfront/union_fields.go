@@ -24,7 +24,7 @@ func (l *lowerer) unionFieldAccess(n *ast.Node) (*hir.Expr, bool) {
 		return nil, false
 	}
 	for _, part := range t.AsUnionOrIntersectionType().Types() {
-		if part.Flags()&checker.TypeFlagsObject == 0 {
+		if part.Flags()&checker.TypeFlagsObject == 0 && !(part.Flags()&checker.TypeFlagsIntersection != 0 && l.anonymousObjectIntersection(part)) {
 			return nil, false
 		}
 		// Fresh literal collection rows have a separate proof and physical

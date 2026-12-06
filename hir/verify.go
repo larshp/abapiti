@@ -448,8 +448,8 @@ func (v *verifier) stmt(c *Class, m *Method, s *Stmt, env map[string]Type, loops
 	}
 	check := func(e *Expr) Type { return v.expr(c, m, e, env) }
 	assign := func(t Type, e *Expr) {
-		if !v.accepts(t, check(e)) {
-			v.fail(s.Node, "assignment type mismatch")
+		if got := check(e); !v.accepts(t, got) {
+			v.fail(s.Node, "assignment type mismatch: "+t.String()+" <- "+got.String())
 		}
 	}
 	switch s.Kind {

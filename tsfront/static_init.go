@@ -83,6 +83,11 @@ func (l *lowerer) pureInitializer(n, owner *ast.Node, visiting map[*ast.Node]boo
 		return len(n.AsObjectLiteralExpression().Properties.Nodes) == 0 || l.pureSyntaxInitializer(n, owner, visiting)
 	case ast.KindArrayLiteralExpression:
 		for _, el := range n.AsArrayLiteralExpression().Elements.Nodes {
+			// Spreading an earlier pure array copies it; lowering refuses
+			// spreads of anything but arrays.
+			if el.Kind == ast.KindSpreadElement {
+				el = el.Expression()
+			}
 			if !pure(el) {
 				return false
 			}
@@ -93,7 +98,7 @@ func (l *lowerer) pureInitializer(n, owner *ast.Node, visiting map[*ast.Node]boo
 		// isNewCollection intentionally selects only literal-population lowering.
 		if expr := n.Expression(); expr != nil && expr.Kind == ast.KindIdentifier && len(n.Arguments()) == 0 {
 			sym := l.resolve(expr)
-			if l.librarySymbol(sym) && l.classOf(sym) == nil && (sym.Name == "Map" || sym.Name == "Set" || sym.Name == "Array") {
+			if l.librarySymbol(sym) && l.classOf(sym) == nil && (libraryMapName(sym.Name) || librarySetName(sym.Name) || sym.Name == "Array") {
 				return true
 			}
 		}

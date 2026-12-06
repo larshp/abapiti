@@ -1271,10 +1271,11 @@ func (b *body) expr(x *hir.Expr) string {
 		}
 		if t.Kind == hir.RegExp {
 			e.regexpUsed = true
-			if raw, ok := x.Args[0].Value.(string); x.Args[0].Kind == hir.Lit && ok && regexHasClassComplement(raw) {
+			js := regexNeedsJS(x) || e.execUsed && regexMayHaveState(x)
+			// The JS runtime's PCRE expresses \S inside a class natively.
+			if raw, ok := x.Args[0].Value.(string); !js && x.Args[0].Kind == hir.Lit && ok && regexHasClassComplement(raw) {
 				e.refuse(fmt.Errorf("JavaScript regexp %q: \\S inside a character class is not expressible on the legacy POSIX path", raw))
 			}
-			js := regexNeedsJS(x) || e.execUsed && regexMayHaveState(x)
 			original := b.value(x.Args[0], hir.T(hir.String))
 			pattern, reject := original, ""
 			if raw, ok := x.Args[0].Value.(string); !js && x.Args[0].Kind == hir.Lit && ok {
@@ -2092,6 +2093,14 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 	a := b.expr(x.X)
 	if x.Op == "number.ceil" {
 		b.numberCeil(x, n, a)
+		return
+	}
+	if x.Op == "number.floor" {
+		b.numberFloor(n, a)
+		return
+	}
+	if x.Op == "number.abs" {
+		b.numberAbs(n, a)
 		return
 	}
 	if x.Op == "number.isNaN" {

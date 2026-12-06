@@ -22,7 +22,7 @@ func TestEmbeddedAbaplint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !src.Embedded || src.Files != 1539 || len(src.Packages) != 3 {
+	if !src.Embedded || src.Files != 1681 || len(src.Packages) != 3 {
 		t.Fatalf("unpacked %d files, %d packages", src.Files, len(src.Packages))
 	}
 }
@@ -136,11 +136,11 @@ func TestAbaplintFullCoreDefaults(t *testing.T) {
 }
 
 // TestAbaplintCommand runs the whole command on a pinned checkout
-// (ABAPITI_ABAPLINT_CHECKOUT, e.g. a clone at 577f875e after npm ci).
+// (ABAPITI_ABAPLINT_CHECKOUT, e.g. a clone at 2aaa3693 after npm ci).
 func TestAbaplintCommand(t *testing.T) {
 	checkout := os.Getenv("ABAPITI_ABAPLINT_CHECKOUT")
 	if checkout == "" {
-		t.Skip("set ABAPITI_ABAPLINT_CHECKOUT to an abaplint checkout at 577f875e")
+		t.Skip("set ABAPITI_ABAPLINT_CHECKOUT to an abaplint checkout at 2aaa3693")
 	}
 	t.Setenv("ABAPITI_NAMES", "readable")
 	out := t.TempDir()
@@ -160,7 +160,7 @@ func TestAbaplintCommand(t *testing.T) {
 	if len(classes) < 2000 || len(lib) != len(classes) {
 		t.Fatalf("classes %d, native/lib %d", len(classes), len(lib))
 	}
-	for _, f := range []string{"native/zabaplint.prog.abap", "a4h/abaplint-577f875e-a4h.zip", "a4h/abaplint-577f875e-a4h-registry.zip", "osg/README.txt"} {
+	for _, f := range []string{"native/zabaplint.prog.abap", "a4h/abaplint-2aaa3693-a4h.zip", "a4h/abaplint-2aaa3693-a4h-registry.zip", "osg/README.txt"} {
 		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(f))); err != nil {
 			t.Error(err)
 		}
@@ -201,7 +201,7 @@ func assertA4HArchiveSplit(t *testing.T, out string) {
 		return files
 	}
 	d := tsfront.Drivers()
-	core := read("abaplint-577f875e-a4h.zip")
+	core := read("abaplint-2aaa3693-a4h.zip")
 	for name, body := range core {
 		content := strings.ToLower(name + "\n" + body)
 		for _, forbidden := range []string{d.A4HClass, d.RunReport, d.CleanReport, d.NegReport, "zcl_abapiti_"} {
@@ -210,7 +210,7 @@ func assertA4HArchiveSplit(t *testing.T, out string) {
 			}
 		}
 	}
-	registry := read("abaplint-577f875e-a4h-registry.zip")
+	registry := read("abaplint-2aaa3693-a4h-registry.zip")
 	entries, err := corpusabap.Runtime.ReadDir("src")
 	if err != nil {
 		t.Fatal(err)

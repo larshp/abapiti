@@ -3,8 +3,8 @@
 Translates the core of [abaplint](https://github.com/abaplint/abaplint) from TypeScript into ABAP. Generation is pure Go: no Node, npm or SAP system is needed.
 
 ```sh
-abapiti abaplint -o out                      # abaplint 577f875e is built into abapiti: no network
-abapiti abaplint ~/src/abaplint -o out       # or use a checkout (at 577f875e, after npm ci in packages/core)
+abapiti abaplint -o out                      # abaplint 2aaa3693 is built into abapiti: no network
+abapiti abaplint ~/src/abaplint -o out       # or use a checkout (at 2aaa3693, after npm ci in packages/core)
 abapiti abaplint -o out --target native      # all / abap (ABAP set), a4h, osg, native, go
 abapiti abaplint -o small --scope zabapgit   # explicit legacy six-rule pruned build
 ```
@@ -23,9 +23,9 @@ this.
 
 ## Input
 
-abaplint commit `577f875ebec44cfaf64841cfe71c8ab8dc32622e` (`@abaplint/core` 2.120.56). Nothing else is accepted.
+abaplint commit `2aaa36933fa99d97e0ec7483e12cc6e32831c34d` (`@abaplint/core` 2.120.136). Nothing else is accepted.
 
-- **No path**: abapiti unpacks the abaplint sources it carries (the 1,538 closure files of `packages/core` at 577f875e and abaplint's LICENSE, 0.5 MB compressed) and the type declarations of the three npm packages the translation reads (`fast-xml-parser` 5.10.1, `json5` 2.2.3, `vscode-languageserver-types` 3.18.0, with their licenses) into a temporary directory. Nothing is downloaded, so it works on networks that reach neither GitHub nor the npm registry.
+- **No path**: abapiti unpacks the abaplint sources it carries (the 1,680 closure files of `packages/core` at 2aaa3693 and abaplint's LICENSE) and the type declarations of the three npm packages the translation reads (`fast-xml-parser` 5.12.0, `json5` 2.2.3, `vscode-languageserver-types` 3.18.0, with their licenses) into a temporary directory. Nothing is downloaded, so it works on networks that reach neither GitHub nor the npm registry.
 - **A checkout path**: no downloads. The packages are looked up in `packages/core/node_modules`, then in the root `node_modules`.
 
 In both cases every source file of the closure (1,538 files reachable from `registry.ts`, `config.ts` and `files/memory_file.ts`) and every pinned file of the three npm packages (type declarations, package.json, license) must match its SHA-256 as recorded at the pin. If one does not match, the command stops and names the expected commit and the first file that differs. The fingerprinted overrides and the reachability manifest are recorded against the same pin. abapiti never builds anything from a different abaplint.
@@ -35,7 +35,7 @@ In both cases every source file of the closure (1,538 files reachable from `regi
 | Directory | Contents | Next step |
 |---|---|---|
 | `classes/` | the full translated core and runtime, with readable `ZCL_LNT_` / `ZIF_LNT_` names, shared by the ABAP targets | |
-| `a4h/` | Two abapGit offline repositories: `abaplint-577f875e-a4h.zip` contains translated core only; `abaplint-577f875e-a4h-registry.zip` contains `ZCL_LNT_REGISTRY_A4H`, run/clean reports (and neg with `--negative`), the optional `ZCL_LNT_TEST_LOG_BAL` adapter for BAL/SLG1 test progress, plus embedded corpus/log runtime, interface, tables and loader/setup reports | Import core first into `$ZLNT` (`--package`; legacy scope defaults to `$ZABAPLINT`), then registry into `$ZLNT_A4H` (uppercase package truncated to 26 characters + `_A4H`). Run `ZABAPITI_LOG_SETUP` once, load inputs with `ZABAPITI_CORPUS_LOAD`, then run `ZLNT_REGISTRY_RUN` as a background job. |
+| `a4h/` | Two abapGit offline repositories: `abaplint-2aaa3693-a4h.zip` contains translated core only; `abaplint-2aaa3693-a4h-registry.zip` contains `ZCL_LNT_REGISTRY_A4H`, run/clean reports (and neg with `--negative`), the optional `ZCL_LNT_TEST_LOG_BAL` adapter for BAL/SLG1 test progress, plus embedded corpus/log runtime, interface, tables and loader/setup reports | Import core first into `$ZLNT` (`--package`; legacy scope defaults to `$ZABAPLINT`), then registry into `$ZLNT_A4H` (uppercase package truncated to 26 characters + `_A4H`). Run `ZABAPITI_LOG_SETUP` once, load inputs with `ZABAPITI_CORPUS_LOAD`, then run `ZLNT_REGISTRY_RUN` as a background job. |
 | `osg/` | the classes; with `--input <dir> --deps <dir> --config <file>` also `ZCL_ABAPITI_REGISTRY_RUN`, which embeds those files and compares the issue dump with `--run-sha` | `npm run osgo:unit -- <out>/osg` (or `osgjs:unit`) in an open-steamgate checkout |
 | `native/` | `zabaplint.prog.abap` and `lib/` with the classes | in an open-steamgate checkout: `node tools/gogen/osabap.mjs native/zabaplint.prog.abap --lib native/lib` (set GOOS/GOARCH for cross builds), then `.out/osabap --file zabapgit_standalone.prog.abap --config abaplint.json -allow-read .` |
 

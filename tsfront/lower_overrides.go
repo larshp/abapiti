@@ -1,6 +1,7 @@
 package tsfront
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -11,12 +12,15 @@ import (
 
 // Validate all selected source spans before lowering. A deleted or ambiguous
 // target is stale too; no changed source can silently fall back to generic code.
+// Every stale override is reported at once, so a re-pin sees the whole list.
 func (l *lowerer) validateOverrides(files []string, registry *overrides.Registry) error {
 	if len(registry.Inventory()) == 0 {
 		return nil
 	}
 	seen := map[string]int{}
 	selected := map[string]bool{}
+	var stale []error
+	staleKeys := map[overrides.Key]bool{}
 	for _, name := range files {
 		f, ok := l.prog.File(name)
 		if !ok {
@@ -26,9 +30,8 @@ func (l *lowerer) validateOverrides(files []string, registry *overrides.Registry
 		rel = filepath.ToSlash(rel)
 		selected[rel] = true
 		var walk func(*ast.Node, string)
-		var failure error
 		walk = func(n *ast.Node, symbol string) {
-			if n == nil || failure != nil {
+			if n == nil {
 				return
 			}
 			switch n.Kind {
@@ -45,10 +48,10 @@ func (l *lowerer) validateOverrides(files []string, registry *overrides.Registry
 			start := scanner.GetTokenPosOfNode(n, f, false)
 			entry, ok, err := registry.Lookup(key, f.Text()[start:n.End()], l.prog.locString(f, start))
 			if err != nil {
-				failure = err
-				return
+				stale = append(stale, err)
+				staleKeys[key] = true
 			}
-			if ok {
+			if ok && err == nil {
 				seen[entry.ID]++
 				l.overrides[n] = entry
 			}
@@ -57,14 +60,11 @@ func (l *lowerer) validateOverrides(files []string, registry *overrides.Registry
 		for _, n := range f.Statements.Nodes {
 			walk(n, "")
 		}
-		if failure != nil {
-			return failure
-		}
 	}
 	for _, entry := range registry.Inventory() {
-		if selected[entry.Key.File] && seen[entry.ID] != 1 {
-			return fmt.Errorf("override %s is stale: target occurs %d times at %s (%s)", entry.ID, seen[entry.ID], entry.Key.File, entry.Key.Symbol)
+		if selected[entry.Key.File] && !staleKeys[entry.Key] && seen[entry.ID] != 1 {
+			stale = append(stale, fmt.Errorf("override %s is stale: target occurs %d times at %s (%s)", entry.ID, seen[entry.ID], entry.Key.File, entry.Key.Symbol))
 		}
 	}
-	return nil
+	return errors.Join(stale...)
 }

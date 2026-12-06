@@ -173,6 +173,16 @@ func (l *lowerer) mapTypeReference(n *ast.Node) hir.Type {
 		return hir.T(hir.OrderedMap, arg(0), arg(1))
 	case "ReadonlyMap":
 		return hir.T(hir.OrderedMap, arg(0), arg(1))
+	case "WeakSet", "WeakMap":
+		// A weak collection only has the get/set/has/add/delete of its strong
+		// counterpart and cannot be enumerated, so holding its keys strongly
+		// is unobservable (only memory differs).
+		if l.librarySymbol(sym) {
+			if name == "WeakSet" {
+				return hir.T(hir.OrderedSet, arg(0))
+			}
+			return hir.T(hir.OrderedMap, arg(0), arg(1))
+		}
 	case "Array", "ReadonlyArray":
 		return hir.T(hir.Array, arg(0))
 	case "Readonly":
@@ -453,6 +463,16 @@ func (l *lowerer) mapCheckerType(n *ast.Node, t *checker.Type) hir.Type {
 			}
 		}
 	}
+	if flags&checker.TypeFlagsIntersection != 0 && l.anonymousObjectIntersection(t) {
+		// `{a} & {b}` of type literals is the plain shape {a, b}. TypeScript
+		// distributes an intersection over a union, so a union of such
+		// intersections maps like a union of their merged shapes.
+		if props := l.ck.GetPropertiesOfType(t); len(props) > 0 {
+			if c := l.synthFromProperties(n, props); c != nil {
+				return hir.Ref(c.Name)
+			}
+		}
+	}
 	switch {
 	case flags&checker.TypeFlagsTypeParameter != 0:
 		// Generic parameters erase to their constraint.
@@ -465,8 +485,10 @@ func (l *lowerer) mapCheckerType(n *ast.Node, t *checker.Type) hir.Type {
 			}
 			return mapped
 		}
-		l.diagf(n, "unsupported-type", "unconstrained type parameter %s", l.ck.TypeToString(t))
-		return hir.T(hir.Void)
+		// An unconstrained parameter's implicit constraint is unknown, which
+		// lowers to the tagged JS value like any other unknown.
+		l.diagf(n, "note-any-dynamic", "unconstrained type parameter %s erased to unknown (a tagged JS value)", l.ck.TypeToString(t))
+		return hir.T(hir.Dynamic)
 	case flags&checker.TypeFlagsNumberLiteral != 0 || flags&checker.TypeFlagsNumber != 0:
 		if flags&checker.TypeFlagsNumberLiteral != 0 {
 			l.checkNumberLiteral(n, t.AsLiteralType().Value())
@@ -556,7 +578,7 @@ func (l *lowerer) mapCheckerType(n *ast.Node, t *checker.Type) hir.Type {
 			return hir.T(hir.Array, hir.T(hir.String))
 		}
 		// Array and library-collection reference types.
-		if l.ck.IsArrayType(t) || (t.Symbol() != nil && (t.Symbol().Name == "Set" || t.Symbol().Name == "Map" || t.Symbol().Name == "ReadonlySet" || t.Symbol().Name == "ReadonlyMap")) {
+		if l.ck.IsArrayType(t) || (t.Symbol() != nil && (librarySetName(t.Symbol().Name) || libraryMapName(t.Symbol().Name))) {
 			var checkArgs [](*checker.Type)
 			if tr := t.AsTypeReference(); tr != nil {
 				checkArgs = l.ck.GetTypeArguments(t)
@@ -581,9 +603,9 @@ func (l *lowerer) mapCheckerType(n *ast.Node, t *checker.Type) hir.Type {
 			}
 			if ok && len(args) != 0 {
 				switch {
-				case t.Symbol() != nil && (t.Symbol().Name == "Set" || t.Symbol().Name == "ReadonlySet"):
+				case t.Symbol() != nil && librarySetName(t.Symbol().Name):
 					return hir.T(hir.OrderedSet, args...)
-				case t.Symbol() != nil && (t.Symbol().Name == "Map" || t.Symbol().Name == "ReadonlyMap"):
+				case t.Symbol() != nil && libraryMapName(t.Symbol().Name):
 					return hir.T(hir.OrderedMap, args...)
 				default:
 					return hir.T(hir.Array, args...)
@@ -1242,4 +1264,36 @@ func isNullLiteralType(u *ast.Node) bool {
 	}
 	lt := u.AsLiteralTypeNode()
 	return lt != nil && lt.Literal != nil && lt.Literal.Kind == ast.KindNullKeyword
+}
+
+// librarySetName and libraryMapName name the default-library collections that
+// share the ordered set/map representation. WeakSet/WeakMap expose a subset
+// of the strong API and no enumeration, so the strong storage is equivalent.
+func librarySetName(name string) bool {
+	return name == "Set" || name == "ReadonlySet" || name == "WeakSet"
+}
+
+func libraryMapName(name string) bool {
+	return name == "Map" || name == "ReadonlyMap" || name == "WeakMap"
+}
+
+// anonymousObjectIntersection reports whether every constituent of an
+// intersection is an anonymous object type (a type literal or object
+// literal). A class, interface or library constituent keeps its own identity,
+// which a merged structural shape would lose.
+func (l *lowerer) anonymousObjectIntersection(t *checker.Type) bool {
+	parts := t.AsUnionOrIntersectionType().Types()
+	if len(parts) == 0 {
+		return false
+	}
+	for _, part := range parts {
+		if part.Flags()&checker.TypeFlagsObject == 0 || len(l.ck.GetSignaturesOfType(part, checker.SignatureKindCall)) > 0 || len(l.ck.GetSignaturesOfType(part, checker.SignatureKindConstruct)) > 0 || len(l.ck.GetIndexInfosOfType(part)) > 0 {
+			return false
+		}
+		sym := part.Symbol()
+		if sym == nil || sym.Flags&(ast.SymbolFlagsObjectLiteral|ast.SymbolFlagsTypeLiteral) == 0 {
+			return false
+		}
+	}
+	return true
 }

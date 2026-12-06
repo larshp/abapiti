@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Default-options port of fast-xml-parser 5.10.1, matching the Go runtime.
+// Default-options port of fast-xml-parser 5.12.0, matching the Go runtime.
 // Copyright (c) 2017 Amit Kumar Gupta; MIT (golang/testdata/xml-validator/LICENSE).
 //
 //go:embed xml_validate.abap

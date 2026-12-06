@@ -107,3 +107,64 @@ func TestLSPTokenJSONCertificateRefusals(t *testing.T) {
 		})
 	}
 }
+
+// abaplint 2.120.136: AbstractToken keeps a readonly optional VirtualPosition
+// assigned only under a condition. JSON.stringify omits it while undefined
+// and places it after strUpper when assigned, so the layout stays certified.
+func conditionalVirtualToken(p *hir.Program, readonly bool, typ hir.Type, withElse bool) {
+	c := p.Classes[1]
+	c.Fields = append(c.Fields, hir.Field{Name: "virtual", Type: hir.T(hir.Optional, typ), Private: true, Readonly: readonly})
+	target := &hir.Expr{Kind: hir.FieldGet, X: &hir.Expr{Kind: hir.This, Type: hir.Ref(c.Name)}, Name: "virtual", Type: hir.T(hir.Optional, typ)}
+	cond := &hir.Stmt{Kind: hir.If, X: hir.L(hir.T(hir.Bool), true), Body: hir.B(&hir.Stmt{Kind: hir.Assign, X: target, Y: local("virtual", typ)})}
+	if withElse {
+		cond.Else = hir.B()
+	}
+	c.Ctor.Body.List = append(c.Ctor.Body.List, cond)
+	c.Ctor.Params = append(c.Ctor.Params, hir.Param{Name: "virtual", Type: typ})
+}
+
+func TestLSPTokenJSONConditionalReadonlyOptional(t *testing.T) {
+	p := lspTokenJSONFixture()
+	conditionalVirtualToken(p, true, hir.Ref(p.Classes[0].Name), false)
+	order, ok := (&emitter{p: p}).lspTokenJSONOrder(p.Classes[2])
+	if !ok || strings.Join(order, ",") != "start,str,strUpper,virtual" {
+		t.Fatalf("certificate %v %v", ok, order)
+	}
+	for name, mutate := range map[string]func(*hir.Program){
+		"notReadonly": func(p *hir.Program) { conditionalVirtualToken(p, false, hir.Ref(p.Classes[0].Name), false) },
+		"scalar":      func(p *hir.Program) { conditionalVirtualToken(p, true, str, false) },
+		"else":        func(p *hir.Program) { conditionalVirtualToken(p, true, hir.Ref(p.Classes[0].Name), true) },
+	} {
+		p := lspTokenJSONFixture()
+		mutate(p)
+		if _, ok := (&emitter{p: p}).lspTokenJSONOrder(p.Classes[2]); ok {
+			t.Errorf("%s: unproven layout certified", name)
+		}
+	}
+}
+
+// Inlined getters bind a fresh local inside the value (`inl_self = start`);
+// that cannot observe the instance. A statement writing through this can.
+func TestLSPTokenJSONInlinedLocals(t *testing.T) {
+	inlined := func(p *hir.Program, writeThis bool) {
+		c := p.Classes[1]
+		assign := c.Ctor.Body.List[1]
+		var stmt *hir.Stmt
+		if writeThis {
+			stmt = &hir.Stmt{Kind: hir.Assign, X: &hir.Expr{Kind: hir.FieldGet, X: &hir.Expr{Kind: hir.This, Type: hir.Ref(c.Name)}, Name: "strUpper", Type: str}, Y: hir.L(str, "x")}
+		} else {
+			stmt = &hir.Stmt{Kind: hir.VarDecl, Name: "inl_self", Type: str, X: assign.Y}
+		}
+		assign.Y = &hir.Expr{Kind: hir.Seq, Type: str, Stmt: hir.B(stmt), X: local("inl_self", str)}
+	}
+	p := lspTokenJSONFixture()
+	inlined(p, false)
+	if _, ok := (&emitter{p: p}).lspTokenJSONOrder(p.Classes[2]); !ok {
+		t.Fatal("inlined local binding refused")
+	}
+	p = lspTokenJSONFixture()
+	inlined(p, true)
+	if _, ok := (&emitter{p: p}).lspTokenJSONOrder(p.Classes[2]); ok {
+		t.Fatal("embedded write through this certified")
+	}
+}

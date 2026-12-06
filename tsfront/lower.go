@@ -820,6 +820,10 @@ func (l *lowerer) moduleVar(d *ast.Node, mod *hir.Class) []*hir.Stmt {
 	name := d.Name().Text()
 	init := d.Initializer()
 	sym := d.Symbol()
+	if l.sentinelDeclaration(name) {
+		l.diagf(d, "note-override", "copy-on-write sentinel %s: each use allocates or compares, no storage", name)
+		return nil
+	}
 	if init != nil && !l.moduleInitializer(init) && !(l.integerOptions.TrapOnFailure && strings.HasPrefix(l.relFile(l.file), "test/")) {
 		l.diagf(init, "unsupported-static-init", "module initializer is not provably pure and order-independent")
 		return nil
@@ -940,6 +944,30 @@ func (l *lowerer) isNewCollection(n *ast.Node) bool {
 	return len(args) == 1 && args[0].Kind == ast.KindArrayLiteralExpression
 }
 
+// fieldCollectionType types an unannotated `new Set([...])` or
+// `new Array([...])` field initializer from the checker. Only a non-empty
+// literal whose inferred element type maps to a concrete type is accepted: an
+// empty literal infers never/any and still needs the explicit annotation.
+func (l *lowerer) fieldCollectionType(n *ast.Node) (hir.Type, bool) {
+	args := n.Arguments()
+	if len(n.TypeArguments()) > 0 || len(args) != 1 || len(args[0].AsArrayLiteralExpression().Elements.Nodes) == 0 {
+		return hir.Type{}, false
+	}
+	before := len(l.diags)
+	l.hint = hir.Type{}
+	t := l.mapCheckerType(n, l.ck.GetTypeAtLocation(n))
+	clean := len(l.diags) == before
+	l.diags = l.diags[:before]
+	if !clean || len(t.Args) != 1 || (t.Kind != hir.OrderedSet && t.Kind != hir.Array) {
+		return hir.Type{}, false
+	}
+	switch t.Args[0].Kind {
+	case hir.Void, hir.Dynamic, "":
+		return hir.Type{}, false
+	}
+	return t, true
+}
+
 // collectionInit lowers `new Set<T>([...])` in a statement context into a
 // fresh collection plus one insert per element.
 func (l *lowerer) collectionInit(n *ast.Node) ([]*hir.Stmt, *hir.Expr) {
@@ -952,6 +980,20 @@ func (l *lowerer) collectionInit(n *ast.Node) ([]*hir.Stmt, *hir.Expr) {
 		elemType, ok = l.typeArgAt(n, 0)
 	case "Array":
 		elemType, ok = l.typeArgAt(n, 0)
+	case "Map":
+		if !l.unprunedFeatures {
+			l.diagf(n, "unsupported-new", "new %s is not lowered", name)
+			return nil, nil
+		}
+		saved := l.pend
+		l.pend = nil
+		m := l.mapFromIterable(n, args[0])
+		stmts := l.pend
+		l.pend = saved
+		if m == nil {
+			return nil, nil
+		}
+		return stmts, m
 	default:
 		l.diagf(n, "unsupported-new", "new %s is not lowered", name)
 		return nil, nil

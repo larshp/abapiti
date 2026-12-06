@@ -354,8 +354,12 @@ func (l *lowerer) propertySignature(m *ast.Node, c *hir.Class) {
 		typ = l.mapTypeNode(m.Type())
 	case m.Initializer() != nil:
 		if l.isNewCollection(m.Initializer()) {
-			l.diagf(m, "unsupported-member", "field %s with collection initializer needs an annotation", name)
-			typ = hir.T(hir.Void)
+			if t, ok := l.fieldCollectionType(m.Initializer()); ok {
+				typ = t
+			} else {
+				l.diagf(m, "unsupported-member", "field %s with collection initializer needs an annotation", name)
+				typ = hir.T(hir.Void)
+			}
 		} else {
 			l.hint = hir.Type{}
 			typ = l.mapCheckerType(m, l.ck.GetTypeAtLocation(m.Initializer()))

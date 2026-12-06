@@ -36,7 +36,7 @@ func XMLValidationFailed(result *hir.Expr) *hir.Expr {
 	return &hir.Expr{Kind: hir.Unary, Op: "!", Type: hir.T(hir.Bool), X: equal}
 }
 func registryXMLValidator() []Entry {
-	return []Entry{{ID: "abaplint-rules-xml-validator", Key: Key{"src/rules/xml_consistency.ts", "XMLConsistency.run", "KindMethodDeclaration"}, SHA256: "e836d8338f35fa11b0524f912f36e72fd84aeecc82e45b91097274d3706c669a", Rationale: "fast-xml-parser 5.10.1 default validator, preserving true | structured error ABI and Node messages; parser and other rule expressions remain live", Patterns: &Patterns{Expressions: map[string]func() *hir.Expr{
+	return []Entry{{ID: "abaplint-rules-xml-validator", Key: Key{"src/rules/xml_consistency.ts", "XMLConsistency.run", "KindMethodDeclaration"}, SHA256: "110d64c045e151c9777730f4ebbf7225003b143cd1f5e0df83e8d80ebc229528", Rationale: "fast-xml-parser 5.10.1 default validator, preserving true | structured error ABI and Node messages; parser and other rule expressions remain live", Patterns: &Patterns{Expressions: map[string]func() *hir.Expr{
 		"XMLValidator.validate(xml)": func() *hir.Expr {
 			return XMLValidationResult(&hir.Expr{Kind: hir.Narrow, Type: hir.T(hir.String), X: hir.V("xml", hir.T(hir.Optional, hir.T(hir.String)))})
 		},

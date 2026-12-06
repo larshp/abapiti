@@ -125,3 +125,29 @@ func (b *body) numberCeil(x *hir.Expr, n, a string) {
 	b.line("ENDIF.")
 	b.line("ENDIF.")
 }
+
+// numberFloor is Math.floor on a Number. Values with no fractional bits
+// (|a| >= 2^52) and zeros, including negative zero, are returned unchanged,
+// as JavaScript does; everything else rounds toward negative infinity.
+func (b *body) numberFloor(n, a string) {
+	limit := b.constant("floor_integral", "f", "4503599627370496")
+	b.line("IF " + a + " = 0 OR " + a + " >= " + limit + " OR " + a + " <= 0 - " + limit + ".")
+	b.line(n + " = " + a + ".")
+	b.line("ELSE.")
+	b.line(n + " = trunc( " + a + " ).")
+	b.line("IF " + a + " < " + n + ".")
+	b.line(n + " = " + n + " - 1.")
+	b.line("ENDIF.")
+	b.line("ENDIF.")
+}
+
+// numberAbs is Math.abs on a Number; both zeros map to positive zero.
+func (b *body) numberAbs(n, a string) {
+	b.line("IF " + a + " < 0.")
+	b.line(n + " = 0 - " + a + ".")
+	b.line("ELSEIF " + a + " = 0.")
+	b.line(n + " = 0.")
+	b.line("ELSE.")
+	b.line(n + " = " + a + ".")
+	b.line("ENDIF.")
+}
