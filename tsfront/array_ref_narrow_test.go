@@ -4,8 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/oisee/abapiti/hir"
 )
 
 // MethodCallChain (2.120.136) narrows map lookups filtered for presence:
@@ -67,7 +70,7 @@ export class Probe {
   }
 }`
 	prog := lowerStatementsProbe(t, map[string]string{"input.ts": source}, []string{"input.ts"})
-	if _, err := emitABAP(t, prog); err != nil {
+	if err := emitWithoutWideningConcat(t, prog); err != nil {
 		t.Fatal(err)
 	}
 	got := runGoHIR(t, prog, "fmt.Print("+goEntry("input.ts.Probe", "run")+"().String())")
@@ -101,7 +104,7 @@ func TestSpreadPrimitivesIntoOptionalArrayMatchesNode(t *testing.T) {
   }
 }`
 	prog := lowerStatementsProbe(t, map[string]string{"input.ts": source}, []string{"input.ts"})
-	if _, err := emitABAP(t, prog); err != nil {
+	if err := emitWithoutWideningConcat(t, prog); err != nil {
 		t.Fatal(err)
 	}
 	got := runGoHIR(t, prog, "fmt.Print("+goEntry("input.ts.Probe", "run")+"().String())")
@@ -116,4 +119,35 @@ func TestSpreadPrimitivesIntoOptionalArrayMatchesNode(t *testing.T) {
 	if want := strings.TrimSpace(string(out)); got != want {
 		t.Fatalf("Go %q, Node %q", got, want)
 	}
+}
+
+// emitWithoutWideningConcat emits ABAP and checks every concat call: its
+// receiver and argument must be declared with the same array class, because
+// ABAP's concat parameter is typed with the receiver's element type. A spread
+// of another element type must append converted elements instead.
+func emitWithoutWideningConcat(t *testing.T, prog *hir.Program) error {
+	t.Helper()
+	files, err := emitABAP(t, prog)
+	if err != nil {
+		return err
+	}
+	decl := regexp.MustCompile(`DATA (\w+) TYPE REF TO (\w+)\.|DATA\((\w+)\) = CAST (\w+)\(`)
+	call := regexp.MustCompile(`= (\w+)->concat\( p0 = (\w+) \)`)
+	for name, src := range files {
+		types := map[string]string{}
+		for _, m := range decl.FindAllStringSubmatch(src, -1) {
+			if m[1] != "" {
+				types[m[1]] = m[2]
+			} else {
+				types[m[3]] = m[4]
+			}
+		}
+		for _, m := range call.FindAllStringSubmatch(src, -1) {
+			recv, arg := types[m[1]], types[m[2]]
+			if recv == "" || arg == "" || recv != arg {
+				t.Errorf("%s: %s concat receiver %s (%q) and argument %s (%q) differ", name, m[0], m[1], recv, m[2], arg)
+			}
+		}
+	}
+	return nil
 }

@@ -536,6 +536,21 @@ func (l *lowerer) naturalExpr(n *ast.Node) *hir.Expr {
 					l.diagf(el, "unsupported-array", "spread element needs an array")
 					return nil
 				}
+				if !sv.Type.Args[0].Equal(elem) {
+					// array.concat needs equal element types (ABAP's parameter is
+					// typed), so a spread of another element type, such as String
+					// into Optional<String>, appends each converted element.
+					l.serial++
+					item := hir.V("s"+itoa(l.serial), sv.Type.Args[0])
+					outer := l.pend
+					l.pend = nil
+					conv := l.coerce(item, elem)
+					body := append(l.pend, &hir.Stmt{Kind: hir.ExprStmt, Node: l.node(el),
+						X: l.rtOp("array.push", arr, hir.T(hir.I32), conv)})
+					l.pend = outer
+					l.pendStmt(&hir.Stmt{Kind: hir.ForEach, Node: l.node(el), Name: item.Name, Type: item.Type, X: sv, Body: hir.B(body...)})
+					continue
+				}
 				nxt := l.rtOp("array.concat", arr, typ, sv)
 				l.serial++
 				name := "a" + itoa(l.serial)
