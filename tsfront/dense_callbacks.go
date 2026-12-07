@@ -111,6 +111,14 @@ func (l *lowerer) denseCallbackStatements(n, callback *ast.Node, elem hir.Type) 
 		}
 		return hir.B(&hir.Stmt{Kind: hir.ExprStmt, Node: l.node(n), X: value}), names, true
 	}
+	if callback.Kind == ast.KindIdentifier {
+		if stmt, names, ok := l.localFnCallback(n, callback, elem); ok {
+			return stmt, names, true
+		}
+		if stmt, names, ok := l.functionValueCallback(n, callback, elem); ok {
+			return stmt, names, true
+		}
+	}
 	if callback.Kind != ast.KindArrowFunction && callback.Kind != ast.KindFunctionExpression {
 		l.diagf(n, "unsupported-callback", "dense callback must be an inline function")
 		return nil, nil, false
@@ -208,4 +216,111 @@ func (l *lowerer) pinnedCheckedCast(n *ast.Node) bool {
 		}
 	}
 	return false
+}
+
+// functionValueCallback passes a named function value to forEach: it is read
+// once, before the loop, and called with (element, index, array) truncated
+// to its declared parameters, as JS passes extra arguments that it ignores.
+func (l *lowerer) functionValueCallback(n, callback *ast.Node, elem hir.Type) (*hir.Stmt, []string, bool) {
+	before := len(l.diags)
+	fn := l.expr(callback)
+	if fn == nil || hasBlocking(l.diags[before:]) {
+		l.diags = l.diags[:before]
+		return nil, nil, false
+	}
+	typ := fn.Type
+	if typ.Kind == hir.ClassRef {
+		// A recursive read builds the closure object itself; call it
+		// through the function interface it implements.
+		for _, c := range l.out.Classes {
+			if c.Name == typ.Name && len(c.Implements) == 1 {
+				typ = hir.Type{Kind: hir.InterfaceRef, Name: c.Implements[0]}
+			}
+		}
+	}
+	m := l.callableMethod(typ)
+	if m == nil || len(m.Params) > 3 {
+		l.diags = l.diags[:before]
+		return nil, nil, false
+	}
+	fn = l.tempInit(n, typ, fn)
+	l.serial++
+	suffix := itoa(l.serial)
+	names := []string{"element" + suffix, "index" + suffix, "array" + suffix}
+	types := []hir.Type{elem, hir.T(hir.Number), hir.T(hir.Array, elem)}
+	args := make([]*hir.Expr, len(m.Params))
+	for i, p := range m.Params {
+		args[i] = l.coerce(hir.V(names[i], types[i]), p.Type)
+		if args[i] == nil {
+			l.diags = l.diags[:before]
+			return nil, nil, false
+		}
+	}
+	used := len(m.Params)
+	if used == 0 {
+		used = 1
+	}
+	call := &hir.Expr{Kind: hir.VirtualCall, Node: l.node(n), Name: "call", Type: m.Result, X: fn, Args: args}
+	return hir.B(&hir.Stmt{Kind: hir.ExprStmt, Node: l.node(n), X: call}), names[:used], true
+}
+
+// localFnCallback passes a lifted local function to forEach in the pruned
+// build, which has no function values: each element is a direct call of the
+// lifted method, with the captures carried as in a call written in place.
+func (l *lowerer) localFnCallback(n, callback *ast.Node, elem hir.Type) (*hir.Stmt, []string, bool) {
+	if l.unprunedFeatures {
+		return nil, nil, false
+	}
+	name := callback.Text()
+	if t, ok := l.lookup(name); ok && l.isCallableValueType(t) {
+		return nil, nil, false
+	}
+	lf := l.localFns[name]
+	if lf == nil {
+		node, ok := l.pendingFns[name]
+		if !ok || !l.lookupPendingAllowed() {
+			return nil, nil, false
+		}
+		delete(l.pendingFns, name)
+		if lf = l.liftLocalFn(name, node); lf == nil {
+			return nil, nil, false
+		}
+	}
+	params := lf.method.Params[len(lf.captures):]
+	if len(params) > 3 {
+		return nil, nil, false
+	}
+	args := []*hir.Expr{}
+	for _, c := range lf.captures {
+		if c.typ.Kind == hir.Void {
+			return nil, nil, false
+		}
+		capture := hir.V(c.name, c.typ)
+		if cell, shared := l.captureCells[c.symbol]; shared {
+			capture = l.captureTransport(c, cell)
+		}
+		args = append(args, capture)
+	}
+	l.serial++
+	suffix := itoa(l.serial)
+	names := []string{"element" + suffix, "index" + suffix, "array" + suffix}
+	types := []hir.Type{elem, hir.T(hir.Number), hir.T(hir.Array, elem)}
+	for i, p := range params {
+		arg := l.coerce(hir.V(names[i], types[i]), p.Type)
+		if arg == nil {
+			return nil, nil, false
+		}
+		args = append(args, arg)
+	}
+	used := len(params)
+	if used == 0 {
+		used = 1
+	}
+	var call *hir.Expr
+	if lf.method.Static {
+		call = &hir.Expr{Kind: hir.DirectCall, Node: l.node(n), Owner: lf.owner.Name, Name: lf.method.Name, Type: lf.method.Result, Args: args}
+	} else {
+		call = &hir.Expr{Kind: hir.VirtualCall, Node: l.node(n), Name: lf.method.Name, Type: lf.method.Result, X: l.localFnReceiver(lf), Args: args}
+	}
+	return hir.B(&hir.Stmt{Kind: hir.ExprStmt, Node: l.node(n), X: call}), names[:used], true
 }

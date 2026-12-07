@@ -31,6 +31,29 @@ var Reviewed = map[string][2]string{
 	"\\r.+$/":                           {"\\r[^\\n\\r\\x{2028}\\x{2029}]+$", ""},
 	"label\\s*:\\s*'((?:[^']|'')*)'/gi": {"[lL][aA][bB][eE][lL][\\x{0009}-\\x{000D}\\x{0020}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]*:[\\x{0009}-\\x{000D}\\x{0020}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]*'((?:[^']|'')*)'", ""},
 
+	// MessageStatement.literalValue: quoted ABAP literals, used only by test().
+	// The single unnested capture under * reports its last iteration in both
+	// engines; negated classes include line terminators in both.
+	"^'([^']|'')*'$/": {`^'([^']|'')*'\z`, ""},
+	"^`([^`]|``)*`$/": {"^`([^`]|``)*`\\z", ""},
+	// constantOperand digits: \1 repeats an optional quote. The language is
+	// q digits q, q in {"", ', `}; mismatched quote pairs are the whole-input
+	// exclusion, and groups 1 and 2 keep their JS numbering.
+	"^(['`]?)(\\d+)\\1$/": {"^(['`]?)([0-9]+)['`]?\\z", "^(?:[0-9]+['`]|'[0-9]+`?|`[0-9]+'?)\\z"},
+	// DataDefinition.findDescription.
+	`^'([\s\S]*)'$/`: {`^'([\s\S]*)'\z`, ""},
+	// rename escape(): every RegExp syntax character.
+	`[.*+?^${}()|[\]\\]/g`: {`[.*+?^${}()|\[\]\\]`, ""},
+	// AbapdocHtmlTag: greedy [^<>]* may take "/" before the optional "/".
+	`<\/?([a-zA-Z][\w-]*)(\s[^<>]*)?\/?>/g`:   {`</?([a-zA-Z][A-Za-z0-9_\-]*)(` + execSpace + `[^<>]*)?/?>`, ""},
+	`^@(parameter|raising|exception)(\s|$)/i`: {`^@(` + asciiFold("parameter") + `|` + asciiFold("raising") + `|` + asciiFold("exception") + `)(` + execSpace + `|\z)`, ""},
+	// AbapdocShorttextLength: RE2 leftmost-first keeps the lazy body choice.
+	`<p\s[^>]*class\s*=\s*"shorttext(?:\s+synchronized)?"[^>]*>([\s\S]*?)<\/p>/gi`: {`<[pP]` + execSpace + `[^>]*` + asciiFold("class") + execSpace + `*=` + execSpace + `*"` + asciiFold("shorttext") + `(?:` + execSpace + `+` + asciiFold("synchronized") + `)?"[^>]*>([\s\S]*?)</[pP]>`, ""},
+	`\n/g`: {`\n`, ""},
+	`\r$/`: {`\r\z`, ""},
+	// UnnecessaryLoopGuard: lazy table name before IS [NOT] INITIAL.
+	`^(.+?)\s+IS\s+(?:NOT\s+)?INITIAL\s*$/`: {`^([^\n\r\x{2028}\x{2029}]+?)` + execSpace + `+IS` + execSpace + `+(?:NOT` + execSpace + `+)?INITIAL` + execSpace + `*\z`, ""},
+
 	"<CLSPROXY>(.)</CLSPROXY>/":   {"<CLSPROXY>([^\\n\\r\\x{2028}\\x{2029}])</CLSPROXY>", ""},
 	"(a)(b)/":                     {"(a)(b)", ""},
 	"&/g":                         {"&", ""},
@@ -150,4 +173,22 @@ var Reviewed = map[string][2]string{
 	"a.c/i":                                                {"[Aa][^\\n\\r\\x{2028}\\x{2029}][Cc]", ""},
 	"test$/i":                                              {"[Tt][Ee][Ss][Tt]$", ""},
 	"x/y/gi":                                               {"[Xx]/[Yy]", ""},
+}
+
+// asciiFold spells a non-u case-insensitive ASCII word as explicit pairs.
+func asciiFold(word string) string {
+	out := ""
+	for i := 0; i < len(word); i++ {
+		out += subsetLiteral(word[i], true)
+	}
+	return out
+}
+
+// Refused lists pinned literal patterns with no exact RE2 translation. The Go
+// target builds; constructing one raises the runtime's unreviewed-regexp trap.
+var Refused = map[string]string{
+	// Downport.downportXmlVersion (unanchored backreference to the tag name).
+	`<(UNICODE|ABAP_LANGU_VERSION)>([25])<\/\1>/`: "unanchored backreference",
+	// Downport indentation: multiline ^ also follows \r, U+2028 and U+2029.
+	`^/gm`: "multiline anchor over all four JS line terminators",
 }

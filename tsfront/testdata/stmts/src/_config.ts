@@ -13,6 +13,12 @@ export interface IGlobalConfig {
   skipGeneratedPersistentClasses?: boolean;
   skipGeneratedProxyClasses?: boolean;
   skipGeneratedProxyInterfaces?: boolean;
+  /** Skip parsing the statements in METHOD, FORM and FUNCTION bodies of dependencies, default true. Set it to false
+   * for tools that need the dependencies in full, eg. the transpiler. Dependencies are assumed to be without
+   * syntax errors. Project rules do not see the bodies in dependency includes that project programs INCLUDE */
+  skipDependencyProcedures?: boolean;
+  /** Skip .clas.testclasses.abap files of dependencies, default true */
+  skipDependencyTestclasses?: boolean;
   /** Clone and parse dependencies specified in .apack-manifest.xml if it is present */
   useApackDependencies?: boolean;
   /** Do not report any issues for includes without main programs */
@@ -23,10 +29,21 @@ export interface IGlobalConfig {
    * @uniqueItems true
   */
   exclude?: string[];
-  /** list of files to not report any issues for, case insensitive regex
+  /** list of files to not report any issues for. An entry is a case insensitive regex, or an object with the regex
+   * and the rules that are still reported for these files
    * @uniqueItems true
   */
-  noIssues?: string[];
+  noIssues?: (string | INoIssues)[];
+}
+
+export interface INoIssues {
+  /** files to not report issues for, case insensitive regex */
+  pattern: string;
+  /** rule keys which are still reported for these files, eg. "parser_error" and "check_syntax" to check that
+   * vendored code compiles without reporting its style. Default: none, no issues are reported
+   * @uniqueItems true
+  */
+  except?: string[];
 }
 
 export interface IDependency {
@@ -66,6 +83,12 @@ export interface IRenameSettings {
    * @uniqueItems true
   */
   skip?: string[];
+  /** also rename the old object names in string literals and string templates of the ABAP sources,
+   * a name is matched as a whole word and keeps its case, disabled by default */
+  literals?: boolean;
+  /** also rename the URLs of renamed ICF nodes (SICF) in the pages of the BSP applications (WAPA),
+   * eg. a data source in a manifest.json, a URL is matched as a whole path, disabled by default */
+  urls?: boolean;
   /** List of rename patterns
    * @uniqueItems true
   */

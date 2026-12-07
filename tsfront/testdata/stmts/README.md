@@ -1,5 +1,5 @@
 This is the statement-parser import closure from abaplint core at
-577f875ebec44cfaf64841cfe71c8ab8dc32622e. The 779 TypeScript files under src/
+2aaa36933fa99d97e0ec7483e12cc6e32831c34d. The 809 TypeScript files under src/
 are copied verbatim; LICENSE.abaplint contains the upstream MIT notice.
 The harness/ directory belongs to abapiti.
 

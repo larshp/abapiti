@@ -16,7 +16,6 @@ export abstract class AbstractObject implements IObject {
 
   public abstract getType(): string;
   public abstract getAllowedNaming(): IAllowedNaming;
-  public abstract getDescription(): string | undefined;
 
   public constructor(name: string) {
     this.name = name;
@@ -25,12 +24,17 @@ export abstract class AbstractObject implements IObject {
     this.dirty = false;
   }
 
+  public getDescription(): string | undefined {
+    return undefined;
+  }
+
   public getParsingIssues() {
     return this.old;
   }
 
   public parse(_release?: ABAPRelease, _globalMacros?: readonly string[], _reg?: IRegistry,
                _languageVersion?: LanguageVersion): IParseResult {
+    this.dirty = false;
     return {updated: false, runtime: 0};
   }
 

@@ -29,7 +29,7 @@ func stmtsLowerFiles(t *testing.T) []string {
 	root := filepath.Join(stmtsDir(t), "src")
 	lowered := map[string]bool{
 		"position.ts": true, "virtual_position.ts": true, "version.ts": true,
-		"files/_ifile.ts": true, "files/memory_file.ts": true, "files/_abstract_file.ts": true,
+		"files/_ifile.ts": true, "files/memory_file.ts": true, "files/_abstract_file.ts": true, "files/raw_rows_cache.ts": true,
 		"_iregistry.ts": true, "_imacro_references.ts": true,
 		"abap/artifacts.ts":                          true,
 		"abap/3_structures/structures/_structure.ts": true, "abap/3_structures/structures/_structure_runnable.ts": true, "abap/3_structures/structures/_match.ts": true,

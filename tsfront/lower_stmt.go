@@ -56,6 +56,9 @@ func (l *lowerer) stmts(n *ast.Node) []*hir.Stmt {
 // level (a checked conversion of a returned or assigned value) precede it.
 func (l *lowerer) stmtsOwn(n *ast.Node) []*hir.Stmt {
 	if n != nil && n.Kind == ast.KindVariableStatement {
+		if s, ok := l.statementOverride(n); ok {
+			return l.overrideDeclarations(n, s)
+		}
 		list := n.AsVariableStatement().DeclarationList
 		if list == nil || list.Kind != ast.KindVariableDeclarationList {
 			return nil
@@ -73,7 +76,9 @@ func (l *lowerer) stmtsOwn(n *ast.Node) []*hir.Stmt {
 	return []*hir.Stmt{s}
 }
 
-func (l *lowerer) stmt(n *ast.Node) *hir.Stmt {
+// statementOverride builds the reviewed replacement of n, if an enclosing
+// override names its exact source text.
+func (l *lowerer) statementOverride(n *ast.Node) (*hir.Stmt, bool) {
 	for parent := n.Parent; parent != nil; parent = parent.Parent {
 		if e, ok := l.overrides[parent]; ok {
 			patterns := e.Statements
@@ -83,9 +88,18 @@ func (l *lowerer) stmt(n *ast.Node) *hir.Stmt {
 			span := l.file.Text()[scanner.GetTokenPosOfNode(n, l.file, false):n.End()]
 			if build := patterns[span]; build != nil {
 				l.diagf(n, "note-override", "%s: %s", e.ID, e.Rationale)
-				return build()
+				built := build()
+				l.bindOverrideLocals(n, built)
+				return built, true
 			}
 		}
+	}
+	return nil, false
+}
+
+func (l *lowerer) stmt(n *ast.Node) *hir.Stmt {
+	if s, ok := l.statementOverride(n); ok {
+		return s
 	}
 	if control := l.labeledControl[n]; control != nil {
 		return control
@@ -416,6 +430,42 @@ func (l *lowerer) varDecl(d *ast.Node) []*hir.Stmt {
 		x = l.coerce(x, typ)
 	}
 	return append(stmts, l.localDeclaration(d, name, typ, x))
+}
+
+// overrideDeclarations places a reviewed replacement of a variable statement
+// in the enclosing scope: a block's statements are spliced in, and each local
+// it declares is visible to the statements that follow, as varDecl's are.
+func (l *lowerer) overrideDeclarations(n *ast.Node, s *hir.Stmt) []*hir.Stmt {
+	out := []*hir.Stmt{s}
+	if s.Kind == hir.Block {
+		out = s.List
+	}
+	names := map[string]*ast.Node{}
+	if list := n.AsVariableStatement().DeclarationList; list != nil && list.Kind == ast.KindVariableDeclarationList {
+		for _, d := range list.AsVariableDeclarationList().Declarations.Nodes {
+			if d.Name() != nil && d.Name().Kind == ast.KindIdentifier {
+				names[d.Name().Text()] = d
+			}
+		}
+	}
+	for _, decl := range out {
+		if decl.Kind != hir.VarDecl {
+			continue
+		}
+		if d := names[decl.Name]; d != nil {
+			if l.declSymbols == nil {
+				l.declSymbols = map[*hir.Stmt]*ast.Symbol{}
+			}
+			sym := l.ck.GetSymbolAtLocation(d.Name())
+			l.declSymbols[decl] = sym
+			if l.overrideLocals == nil {
+				l.overrideLocals = map[*ast.Symbol]bool{}
+			}
+			l.overrideLocals[sym] = true
+		}
+		l.declare(decl.Name, decl.Type)
+	}
+	return out
 }
 
 func (l *lowerer) localDeclaration(d *ast.Node, name string, typ hir.Type, x *hir.Expr) *hir.Stmt {
@@ -951,4 +1001,24 @@ func (l *lowerer) mapEntriesForOf(n, pattern *ast.Node, x *hir.Expr) *hir.Stmt {
 	}
 	visit := &hir.Stmt{Kind: hir.If, Node: l.node(n), X: l.rtOp("map.has", recv, hir.T(hir.Bool), key), Body: hir.B(append(binds, body)...)}
 	return &hir.Stmt{Kind: hir.ForEach, Node: l.node(n), Name: key.Name, Type: keyT, X: l.rtOp("map.keys", recv, hir.T(hir.Array, keyT)), Body: hir.B(visit)}
+}
+
+// bindOverrideLocals binds each local an override reads to the source binding
+// of that name in scope at n, so local renaming (shadowed names) reaches it
+// like a lowered identifier. Names the override introduces stay unbound.
+func (l *lowerer) bindOverrideLocals(n *ast.Node, s *hir.Stmt) {
+	walkNumberStmt(s, func(*hir.Stmt) {}, func(e *hir.Expr) {
+		if e.Kind != hir.Local || e.Name == "" {
+			return
+		}
+		if _, bound := l.localSymbols[e]; bound {
+			return
+		}
+		if sym := l.ck.ResolveName(e.Name, n, ast.SymbolFlagsValue, true); sym != nil {
+			if l.localSymbols == nil {
+				l.localSymbols = map[*hir.Expr]*ast.Symbol{}
+			}
+			l.localSymbols[e] = sym
+		}
+	})
 }

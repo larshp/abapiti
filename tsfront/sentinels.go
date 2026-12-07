@@ -45,6 +45,9 @@ func (l *lowerer) sentinelDeclaration(name string) bool {
 
 // sentinelExpr lowers the two certified uses of a sentinel.
 func (l *lowerer) sentinelExpr(n *ast.Node) (*hir.Expr, bool) {
+	if n == nil {
+		return nil, false
+	}
 	switch n.Kind {
 	case ast.KindAsExpression:
 		if !l.sentinelIdentifier(n.Expression()) {

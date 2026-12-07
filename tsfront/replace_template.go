@@ -35,8 +35,8 @@ func parseReplaceTemplate(t string, groups int) ([]replacePart, bool) {
 		c := t[i+1]
 		switch {
 		case c == '$':
-			lit.WriteByte('$')
-			i++
+			// Not used by the pinned upstream: refused (critic-r1).
+			return nil, false
 		case c == '&':
 			flush()
 			parts = append(parts, replacePart{group: 0})
@@ -49,9 +49,9 @@ func parseReplaceTemplate(t string, groups int) ([]replacePart, bool) {
 			}
 			n := int(c - '0')
 			if n == 0 || n > groups {
-				// `$0` and out-of-range references stay literal text.
-				lit.WriteByte('$')
-				continue
+				// `$0` and out-of-range references (literal text in JS) are
+				// not used by the pinned upstream: refused (critic-r1).
+				return nil, false
 			}
 			flush()
 			parts = append(parts, replacePart{group: n})
@@ -97,7 +97,7 @@ func (l *lowerer) replaceTemplateCall(n *ast.Node, recv *hir.Expr, args []*ast.N
 	// Text() of a string literal is its cooked value.
 	parts, ok := parseReplaceTemplate(args[1].Text(), regexGroupCount(text[1:1+slash]))
 	if !ok {
-		l.diagf(args[1], "unsupported-regex", "replace template with $`, $', $<name> or two-digit groups is not lowered")
+		l.diagf(args[1], "unsupported-regex", "replace template with $$, $`, $', $<name>, $0, two-digit or out-of-range groups is not lowered")
 		return nil, true
 	}
 	pattern := l.regexLiteral(args[0])

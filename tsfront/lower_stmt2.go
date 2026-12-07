@@ -148,7 +148,7 @@ func (l *lowerer) switchStatement(n *ast.Node) *hir.Stmt {
 			}
 		}
 		if len(statements) > 0 {
-			if switchNestedBreak(c) {
+			if !switchBreaksStructured(clauseStatements(c)) {
 				l.diagf(c, "unsupported-statement", "nested break targeting switch is not lowered")
 				return nil
 			}
@@ -198,7 +198,7 @@ func (l *lowerer) switchStatement(n *ast.Node) *hir.Stmt {
 		}
 		l.push()
 		defer l.pop()
-		return hir.B(l.stmtList(clauseStatements(c))...)
+		return hir.B(l.switchClauseStmts(clauseStatements(c))...)
 	}
 	// Default is the fallback after *all* case tests, wherever it appears.
 	var chain *hir.Stmt
@@ -293,7 +293,37 @@ func switchClauseEnds(n *ast.Node) bool {
 	return false
 }
 
-func switchNestedBreak(c *ast.Node) bool {
+func isSwitchBreak(n *ast.Node) bool {
+	return n.Kind == ast.KindBreakStatement && n.AsBreakStatement().Label == nil
+}
+
+func hasDirectBreak(block *ast.Node) bool {
+	for _, s := range block.AsBlock().Statements.Nodes {
+		if isSwitchBreak(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// guardedBreak reports `if (c) { ...; break; }` without else: the break ends
+// the clause, so the statements after the if run only when c is false.
+func guardedBreak(n *ast.Node) bool {
+	if n.Kind != ast.KindIfStatement || n.AsIfStatement().ElseStatement != nil {
+		return false
+	}
+	then := n.AsIfStatement().ThenStatement
+	if then.Kind != ast.KindBlock {
+		return false
+	}
+	list := then.AsBlock().Statements.Nodes
+	if len(list) == 0 || !isSwitchBreak(list[len(list)-1]) {
+		return false
+	}
+	return switchBreaksStructured(list[:len(list)-1]) && !breaksSwitch(list[:len(list)-1])
+}
+
+func breaksSwitch(list []*ast.Node) bool {
 	var walk func(*ast.Node) bool
 	walk = func(n *ast.Node) bool {
 		switch n.Kind {
@@ -305,12 +335,66 @@ func switchNestedBreak(c *ast.Node) bool {
 		}
 		return n.ForEachChild(walk)
 	}
-	for _, s := range clauseStatements(c) {
+	for _, s := range list {
 		if walk(s) {
 			return true
 		}
 	}
 	return false
+}
+
+// switchBreaksStructured accepts the switch-targeting breaks that end the
+// clause in a structured way: a direct break (the rest is unreachable), a
+// braced block holding one, and guarded breaks, whose remaining statements
+// become the else branch.
+func switchBreaksStructured(list []*ast.Node) bool {
+	for i, s := range list {
+		switch {
+		case isSwitchBreak(s):
+			return true
+		case s.Kind == ast.KindBlock && hasDirectBreak(s):
+			return switchBreaksStructured(s.AsBlock().Statements.Nodes)
+		case guardedBreak(s):
+			return switchBreaksStructured(list[i+1:])
+		case breaksSwitch([]*ast.Node{s}):
+			return false
+		}
+	}
+	return true
+}
+
+// switchClauseStmts lowers a clause accepted by switchBreaksStructured:
+// `if (c) { a; break; } b` is `if (c) { a } else { b }`.
+func (l *lowerer) switchClauseStmts(list []*ast.Node) []*hir.Stmt {
+	var out []*hir.Stmt
+	for i, s := range list {
+		switch {
+		case isSwitchBreak(s):
+			return out
+		case s.Kind == ast.KindBlock && hasDirectBreak(s):
+			l.push()
+			inner := l.switchClauseStmts(s.AsBlock().Statements.Nodes)
+			l.pop()
+			return append(out, hir.B(inner...))
+		case guardedBreak(s):
+			ifs := s.AsIfStatement()
+			then := ifs.ThenStatement.AsBlock().Statements.Nodes
+			saved := l.pend
+			l.pend = nil
+			cond := l.condition(ifs.Expression)
+			pre := l.pend
+			l.pend = saved
+			out = append(out, pre...)
+			l.push()
+			body := l.switchClauseStmts(then[:len(then)-1])
+			l.pop()
+			rest := l.switchClauseStmts(list[i+1:])
+			return append(out, &hir.Stmt{Kind: hir.If, Node: l.node(s), X: cond, Body: hir.B(body...), Else: hir.B(rest...)})
+		default:
+			out = append(out, l.stmts(s)...)
+		}
+	}
+	return out
 }
 
 // clauseStatements returns a case clause's statements up to its direct
@@ -326,17 +410,33 @@ func clauseStatements(c *ast.Node) []*ast.Node {
 		if s.Kind == ast.KindBreakStatement && s.AsBreakStatement().Label == nil {
 			break
 		}
+		// A braced body ending in break is flattened into the clause, which
+		// is lowered in its own scope. Its declarations then shadow nothing
+		// provided the clause declared nothing before the block.
 		if s.Kind == ast.KindBlock {
 			inner := s.AsBlock().Statements.Nodes
 			for i, x := range inner {
 				if x.Kind == ast.KindBreakStatement && x.AsBreakStatement().Label == nil {
-					return append(out, inner[:i]...)
+					if declaresNothing(out) {
+						return append(out, inner[:i]...)
+					}
+					break
 				}
 			}
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+func declaresNothing(list []*ast.Node) bool {
+	for _, x := range list {
+		switch x.Kind {
+		case ast.KindVariableStatement, ast.KindFunctionDeclaration, ast.KindClassDeclaration:
+			return false
+		}
+	}
+	return true
 }
 
 // destructureDecl lowers `const {a: x, b} = expr` and `const [x, y] = expr`.

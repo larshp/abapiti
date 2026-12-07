@@ -668,6 +668,12 @@ func (l *lowerer) mapCheckerType(n *ast.Node, t *checker.Type) hir.Type {
 			}
 			l.diags = l.diags[:before]
 		}
+		// The pruned build has no function values: a function type is an
+		// opaque reference there, never a shape without members.
+		if !l.unprunedFeatures && len(l.ck.GetPropertiesOfType(t)) == 0 && len(l.ck.GetSignaturesOfType(t, checker.SignatureKindCall)) > 0 {
+			l.diagf(n, "note-opaque-function", "function type lowered as an opaque object reference")
+			return hir.Ref(hir.RootObject)
+		}
 		// Anonymous object shapes (fresh literal types included): synthesize
 		// from the members.
 		if props := l.ck.GetPropertiesOfType(t); len(props) > 0 || (t.Symbol() != nil && t.Symbol().Flags&(ast.SymbolFlagsObjectLiteral|ast.SymbolFlagsTypeLiteral) != 0) {
@@ -790,6 +796,10 @@ func (l *lowerer) synthFromPropertyTypes(n *ast.Node, props []*ast.Symbol, slots
 					continue
 				}
 				a, b := f.Type, cf.Type
+				if a.Kind == hir.Optional && b.Kind != hir.Optional {
+					// An absent property cannot fill a required field.
+					ok = false
+				}
 				if a.Kind == hir.Optional && a.Args[0].IsRef() {
 					a = a.Args[0]
 				}

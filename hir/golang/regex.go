@@ -38,6 +38,9 @@ func (e *emitter) checkRegexp(x *hir.Expr) {
 	if !reviewedRegexp(p, flags) {
 		if _, ok := jsregex.TranslateSubset(p, flags); ok {
 			e.extendedRegex = true
+		} else if _, refused := jsregex.Refused[p+"/"+flags]; refused {
+			// Reviewed refusal: constructing it raises the runtime's
+			// unreviewed-regexp trap; the rest of the target still builds.
 		} else {
 			e.unsupported(x.Node, "JavaScript regexp /"+p+"/"+flags)
 		}

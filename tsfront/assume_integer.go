@@ -310,7 +310,12 @@ func (l *lowerer) assumeIntegerTypes() {
 			if ps, result, ok := hir.RuntimeSignature(e.Op, receiver); ok {
 				for i := range e.Args {
 					if i < len(ps) && e.Args[i] != nil && numberType(ps[i]) && numberType(e.Args[i].Type) {
-						e.Args[i] = checkedInteger(e.Args[i], ps[i])
+						if ps[i].Kind == hir.Number {
+							// A binary64 parameter takes the integer exactly.
+							e.Args[i] = integerFloat(e.Args[i])
+						} else {
+							e.Args[i] = checkedInteger(e.Args[i], ps[i])
+						}
 					}
 				}
 				e.Type = result

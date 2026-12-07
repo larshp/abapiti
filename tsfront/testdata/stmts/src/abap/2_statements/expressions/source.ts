@@ -1,6 +1,6 @@
 import {ver, seq, tok, altPrio, optPrio, regex, Expression, starPrio, star, AlsoIn} from "../combi";
 import {WParenLeftW, WParenRightW, WDashW, ParenLeftW, WPlus, WPlusW, Dash, ParenRightW, ParenLeft} from "../../1_lexer/tokens";
-import {CondBody, SwitchBody, ComponentChain, FieldChain, ReduceBody, TypeNameOrInfer,
+import {CondBody, SwitchBody, ComponentChain, FieldChain, ReduceBody, TypeNameOrInfer, Cast,
   MethodCallChain, ArithOperator, Cond, Constant, StringTemplate, ConvBody, CorrespondingBody, ValueBody, FilterBody, Arrow} from ".";
 import {Release} from "../../../version";
 import {IStatementRunnable} from "../statement_runnable";
@@ -19,7 +19,9 @@ export class Source extends Expression {
     const attr = seq(Arrow, AttributeChain);
     const deref = optPrio(ver(Release.v756, Dereference));
 
-    const dynChain = star(altPrio(dynAttr(), dynComp(), Dereference));
+// below v756 "->*" directly after a functional method call is a syntax error, CAST can be dereferenced
+    const dynChain = star(seq(altPrio(dynAttr(), dynComp()), optPrio(Dereference)));
+    const castDeref = seq(Cast, Dereference);
 
     const method = seq(MethodCallChain, optPrio(altPrio(attr, comp)), deref, dynChain);
 
@@ -40,12 +42,32 @@ export class Source extends Expression {
                      Cond,
                      ")");
 
+// the bool parameter of boolx( ) is a logical expression, the parameters can come in any order
+    const boolxBool = seq("BOOL", "=", Cond);
+    const boolxBit = seq("BIT", "=", Source);
+    const boolx = ver(Release.v702, seq(regex(/^BOOLX$/i),
+                                        tok(ParenLeftW),
+                                        altPrio(seq(boolxBool, optPrio(boolxBit)), seq(boolxBit, boolxBool)),
+                                        ")"));
+
+// "bit-set" is lexed as three tokens, without space around the dash
+    const bitSet = ver(Release.v702, seq(regex(/^BIT$/i),
+                                         tok(Dash),
+                                         regex(/^SET$/i),
+                                         tok(ParenLeftW),
+                                         optPrio(seq("VAL", "=")),
+                                         Source,
+                                         ")"));
+
     const prefix = altPrio(tok(WPlus), "BIT-NOT");
 
     const old = seq(optPrio(prefix), altPrio(Constant,
                                              StringTemplate,
                                              TextElement,
                                              bool,
+                                             boolx,
+                                             bitSet,
+                                             castDeref,
                                              method,
                                              seq(FieldChain, deref),
                                              paren),

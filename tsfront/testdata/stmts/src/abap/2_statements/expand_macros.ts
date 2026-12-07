@@ -82,8 +82,9 @@ export class ExpandMacros {
     return this.macros.listMacroNames();
   }
 
-  public find(statements: StatementNode[], file: IFile, clear = true) {
+  public find(statements: StatementNode[], file: IFile, clear = true, includePath: Set<string> = new Set()) {
     let nameToken: AbstractToken | undefined = undefined;
+    let name = "";
     let start: Position | undefined = undefined;
     let contents: StatementNode[] = [];
 
@@ -99,24 +100,28 @@ export class ExpandMacros {
       if (type instanceof Statements.Define) {
         // todo, will this break if first token is a pragma?
         nameToken = statement.getTokens()[1];
+        // the name can contain dashes, "DEFINE ins-lg."
+        name = statement.findDirectExpression(Expressions.MacroName)?.concatTokens() ?? nameToken.getStr();
         start = statement.getFirstToken().getStart();
         contents = [];
       } else if (type instanceof Statements.Include) {
         const includeName = statement.findDirectExpression(Expressions.IncludeName)?.concatTokens();
         // todo, this does not take function module includes into account
-        // todo, workaround for cyclic includes?
         const prog = this.reg?.getObject("PROG", includeName) as Program | undefined;
         if (prog) {
           prog.parse(this.release, this.globalMacros, this.reg, this.languageVersion);
           const includeMainFile = prog.getMainABAPFile();
-          if (includeMainFile) {
+          // an include that is already on the current include path is not walked again
+          if (includeMainFile && includePath.has(includeMainFile.getFilename()) === false) {
+            includePath.add(includeMainFile.getFilename());
             // slow, this copies everything,
-            this.find([...includeMainFile.getStatements()], includeMainFile, false);
+            this.find([...includeMainFile.getStatements()], includeMainFile, false, includePath);
+            includePath.delete(includeMainFile.getFilename());
           }
         }
       } else if (nameToken) {
         if (type instanceof Statements.EndOfDefinition) {
-          this.macros.addMacro(nameToken.getStr(), contents, file.getFilename());
+          this.macros.addMacro(name, contents, file.getFilename());
           macroReferences?.addDefinition({filename: file.getFilename(), token: nameToken}, start!, statement.getLastToken().getEnd());
 
           nameToken = undefined;
@@ -200,7 +205,8 @@ export class ExpandMacros {
     for (const input of inputs) {
       const search = "&" + i;
       const reg = new RegExp(search, "g");
-      str = str.replace(reg, input);
+      // a function replacement: "$`" and "$'" in the argument are text, not patterns
+      str = str.replace(reg, () => input);
       i++;
     }
 
@@ -216,7 +222,9 @@ export class ExpandMacros {
     const tokens = statement.getTokens();
 
     let build = "";
-    for (let i = 1; i < tokens.length - 1; i++) {
+    // skip the macro name, it can consist of several tokens, "ins-lg"
+    const first = Math.max(ExpandMacros.findNameLength(tokens), 1);
+    for (let i = first; i < tokens.length - 1; i++) {
       const now = tokens[i];
       let next: AbstractToken | undefined = tokens[i + 1];
       if (i + 2 === tokens.length) {
@@ -244,8 +252,18 @@ export class ExpandMacros {
   }
 
   public static findName(tokens: readonly AbstractToken[]): string | undefined {
+    return this.scanName(tokens).name;
+  }
+
+  /** number of leading tokens that make up the macro name, including pragmas before it */
+  private static findNameLength(tokens: readonly AbstractToken[]): number {
+    return this.scanName(tokens).length;
+  }
+
+  private static scanName(tokens: readonly AbstractToken[]): {name: string | undefined, length: number} {
     let macroName: string | undefined = undefined;
     let previous: AbstractToken | undefined = undefined;
+    let length = 0;
     for (const i of tokens) {
       if (previous && previous?.getEnd().getCol() !== i.getStart().getCol()) {
         break;
@@ -256,13 +274,15 @@ export class ExpandMacros {
           macroName += i.getStr();
         }
       } else if (i instanceof Tokens.Pragma) {
+        length++;
         continue;
       } else {
         break;
       }
       previous = i;
+      length++;
     }
-    return macroName;
+    return {name: macroName, length};
   }
 
   private tokensToNodes(tokens: readonly AbstractToken[]): TokenNode[] {

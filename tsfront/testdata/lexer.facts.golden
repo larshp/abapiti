@@ -30,12 +30,12 @@ fact counts
   narrowed 13
   new 58
   noncounter_write 32
-  op_aliases 140
-  op_allocates 140
+  op_aliases 142
+  op_allocates 142
   op_conservative 23
-  op_may_raise 140
-  op_reads 212
-  op_writes 140
+  op_may_raise 142
+  op_reads 214
+  op_writes 142
   param 216
   pure 70
   raises 36

@@ -44,9 +44,14 @@ func (e *emitter) descriptor(c *hir.Class) {
 	}
 	extraFactory := ""
 	if e.constructorArgs {
-		extraFactory = ",ArgsFactory:" + e.argumentFactory(c, ctor)
+		extraFactory = ";" + e.name("descriptor."+c.Name) + ".ArgsFactory=" + e.argumentFactory(c, ctor)
 	}
-	e.line("var %s = classDescriptor{Name:str(%q),Parent:%s,Statics:[]jsString{%s},Factory:%s%s}", e.name("descriptor."+c.Name), tsName, parent, strings.Join(names, ","), factory, extraFactory)
+	// The factories run constructors, whose bodies may read this descriptor
+	// (a dynamic property lookup's constructor slot). Assigning them in init,
+	// after package variables are initialized, keeps that out of Go's static
+	// initialization order, which rejects the reference as a cycle.
+	e.line("var %s = classDescriptor{Name:str(%q),Parent:%s,Statics:[]jsString{%s}}", e.name("descriptor."+c.Name), tsName, parent, strings.Join(names, ","))
+	e.line("func init() {%s.Factory=%s%s}", e.name("descriptor."+c.Name), factory, extraFactory)
 	e.stringCoercion(c)
 	if !c.Structural {
 		e.line("func (self *%s) constructorDescriptor() *classDescriptor {if self==nil {panic(newRangeFault())};return self.descriptor()}", e.obj(c.Name))

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Coverage is evidence for a workload, never a proof of general reachability.
 import {readFileSync, readdirSync, statSync, mkdirSync, writeFileSync} from 'node:fs';
-import {join, resolve, relative} from 'node:path';
+import {join, resolve, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
@@ -61,18 +61,22 @@ if (args[0] === '--worker') {
   for (const workload of ['DEPLOYMENT','NEGATIVE','OBSERVATION','UPSTREAM']) for (const file of readdirSync(join(out,'v8',workload)).sort()) for (const script of JSON.parse(readFileSync(join(out,'v8',workload,file),'utf8')).result) {
    if (!script.url.startsWith('file:')) continue;
    const path = fileURLToPath(script.url);
-   if (!path.startsWith(build.core+'/') || !path.endsWith('.js')) continue;
+   if (!path.startsWith(build.core+sep) || !path.endsWith('.js')) continue;
    const raw = readFileSync(path,'utf8'), map = new SourceMapConsumer(JSON.parse(readFileSync(path+'.map','utf8')));
    const generated = ts.createSourceFile(path,raw,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
    const kinds = new Map();
    function generatedVisit(n) {
     if (ts.isClassDeclaration(n) || ts.isClassExpression(n)) kinds.set(n.getStart(generated),'Constructor');
-    else if (ts.isMethodDeclaration(n)||ts.isFunctionDeclaration(n)||ts.isGetAccessor(n)||ts.isSetAccessor(n)) kinds.set(n.getStart(generated),ts.SyntaxKind[n.kind]);
+    else if (ts.isMethodDeclaration(n)||ts.isFunctionDeclaration(n)||ts.isGetAccessor(n)||ts.isSetAccessor(n)) {
+     kinds.set(n.getStart(generated),ts.SyntaxKind[n.kind]);
+     // Some V8 versions start a modified method's range (static, async) at its name.
+     if (n.name) kinds.set(n.name.getStart(generated),ts.SyntaxKind[n.kind]);
+    }
     ts.forEachChild(n,generatedVisit);
    } generatedVisit(generated);
    const offsets = [0]; for (let i=0;i<raw.length;i++) if (raw[i]==='\n') offsets.push(i+1);
    const mappings = []; map.eachMapping(m=>{if (m.originalLine != null) mappings.push({...m,offset:offsets[m.generatedLine-1]+m.generatedColumn});});
-   const rel = relative(build.core,path).replace(/\.js$/,'.ts');
+   const rel = relative(build.core,path).split(sep).join('/').replace(/\.js$/,'.ts');
    const source = readFileSync(join(upstream,'packages/core/src',rel),'utf8');
    const sf = ts.createSourceFile(rel,source,ts.ScriptTarget.Latest,true);
    const candidates = [];

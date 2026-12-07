@@ -1,5 +1,6 @@
 array.concat
 array.get
+array.has
 array.includes
 array.indexOf
 array.join
@@ -12,7 +13,6 @@ array.slice0
 array.slice1
 array.slice2
 array.splice1
-array.splice1_view
 array.splice2
 array.splice3
 array.unshift
@@ -36,10 +36,12 @@ i32.toString
 i64.remainder2
 i64.toString
 json.parseSubset
+map.delete
 map.get
 map.has
 map.keys
 map.set
+map.size
 object.classOf
 record.delete
 regexp.match_test
@@ -61,6 +63,7 @@ string.concat
 string.endsWith
 string.indexOf
 string.length
+string.match
 string.parseInt10i64
 string.replaceAll
 string.replaceFirst
@@ -68,9 +71,9 @@ string.replaceRegex
 string.slice
 string.split
 string.startsWith
-string.substr
 string.substring
 string.toLowerCase
 string.toUpperCase
 string.trim
+string.trimEnd
 xml.parseSubset

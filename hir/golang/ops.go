@@ -73,6 +73,9 @@ func (b *body) runtime(x *hir.Expr) string {
 		b.e.unsupported(x.Node, x.Op)
 		return ""
 	}
+	if code, ok := b.convertingConcat(x); ok {
+		return code
+	}
 	a := b.expr(x.X)
 	args := []string{}
 	ps, _, _ := hir.RuntimeSignature(x.Op, x.X.Type)

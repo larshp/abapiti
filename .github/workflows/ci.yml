@@ -211,7 +211,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Grace on the full 1538-file closure
+      - name: Grace on the full 1680-file closure
         run: go test -timeout 55m ./tsfront -run '^TestGraceFullRegistryClosure$' -v
 
   # Keep this exact check name for branch protection and the merge helper.

@@ -17,6 +17,9 @@ export function verifyUpstream(repository) {
  return compiler;
 }
 
+// Directory junctions need no privilege on Windows; elsewhere use symlinks.
+const dirLink = process.platform === "win32" ? "junction" : "dir";
+
 export function buildUpstream(repositoryArg = "/home/alice/dev/abaplint") {
  const repository = resolve(repositoryArg);
  const compiler = verifyUpstream(repository);
@@ -27,11 +30,11 @@ export function buildUpstream(repositoryArg = "/home/alice/dev/abaplint") {
   mkdirSync(source);
   const archive = execFileSync("git",["-C",repository,"archive",upstreamPin],{maxBuffer:64*1024*1024});
   execFileSync("tar",["-x","-C",source],{input:archive});
-  symlinkSync(join(repository,"node_modules"),join(source,"node_modules"),"dir");
-  symlinkSync(join(repository,"packages/core/node_modules"),join(source,"packages/core/node_modules"),"dir");
-  symlinkSync(join(repository,"node_modules"),join(temporary,"node_modules"),"dir");
+  symlinkSync(join(repository,"node_modules"),join(source,"node_modules"),dirLink);
+  symlinkSync(join(repository,"packages/core/node_modules"),join(source,"packages/core/node_modules"),dirLink);
+  symlinkSync(join(repository,"node_modules"),join(temporary,"node_modules"),dirLink);
   execFileSync(process.execPath,[join(compiler,"bin/tsc"),"--project",join(source,"packages/core/tsconfig.json"),"--outDir",join(temporary,"build"),"--incremental","false"],{stdio:["ignore","pipe","pipe"]});
-  symlinkSync(join(repository,"packages/core/node_modules"),join(temporary,"build/node_modules"),"dir");
+  symlinkSync(join(repository,"packages/core/node_modules"),join(temporary,"build/node_modules"),dirLink);
   console.error(`oracle: fresh original upstream build ${upstreamPin}, TypeScript ${JSON.parse(readFileSync(join(compiler,"package.json"),"utf8")).version}`);
   return {core:join(temporary,"build/src"),dispose};
  } catch (e) { dispose(); throw e; }

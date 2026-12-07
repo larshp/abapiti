@@ -50,12 +50,13 @@ export class LexerStream {
     return this.raw.charCodeAt(o);
   }
 
-  public prevPrevChar(): number {
-    const o = this.offset - 2;
-    if (o < 0) {
-      return EOF;
+  /** number of consecutive occurrences of the character directly before the current one */
+  public countPrevious(code: number): number {
+    let count = 0;
+    for (let o = this.offset - 1; o >= 0 && this.raw.charCodeAt(o) === code; o--) {
+      count++;
     }
-    return this.raw.charCodeAt(o);
+    return count;
   }
 
   public currentChar(): number {

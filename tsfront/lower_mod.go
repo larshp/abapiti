@@ -435,7 +435,7 @@ func (l *lowerer) lowerModuleVars(f *ast.SourceFile, mod *hir.Class, body *[]*hi
 
 func (l *lowerer) lowerModuleVarStatements(statements []*ast.Node, mod *hir.Class, body *[]*hir.Stmt) {
 	for _, stmt := range statements {
-		if stmt.Kind == ast.KindVariableStatement && stmt.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst == 0 && !(l.integerOptions.TrapOnFailure && strings.HasPrefix(l.relFile(l.file), "test/")) {
+		if stmt.Kind == ast.KindVariableStatement && stmt.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst == 0 && !(l.integerOptions.TrapOnFailure && strings.HasPrefix(l.relFile(l.file), "test/")) && !initializedModuleLet(stmt) {
 			l.diagf(stmt, "unsupported-top-level", "mutable module variables are not lowered")
 			continue
 		}
@@ -737,4 +737,22 @@ func trivialInitializer(n *ast.Node) bool {
 		return true
 	}
 	return false
+}
+
+// initializedModuleLet reports a module `let` whose declarations are plain
+// identifiers with initializers. It lowers like a const into module-owned
+// static storage, initialized in source order by the module initializer
+// (moduleVar still requires a pure initializer); writes are static-field
+// writes. `var` (hoisted, initially undefined) and `let x;` stay refused.
+func initializedModuleLet(stmt *ast.Node) bool {
+	list := stmt.AsVariableStatement().DeclarationList
+	if list == nil || list.Flags&ast.NodeFlagsLet == 0 {
+		return false
+	}
+	for _, d := range list.AsVariableDeclarationList().Declarations.Nodes {
+		if d.Name() == nil || d.Name().Kind != ast.KindIdentifier || d.Initializer() == nil {
+			return false
+		}
+	}
+	return true
 }

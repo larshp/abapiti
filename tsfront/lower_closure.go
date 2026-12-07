@@ -84,6 +84,9 @@ func (l *lowerer) closureValueInner(n *ast.Node) *hir.Expr {
 		if l.callableMethod(typ) == nil {
 			return nil
 		}
+		if wider, ok := l.widerCallableHint(typ); ok {
+			typ = wider
+		}
 	}
 	body := n.Body()
 	if body == nil {
@@ -94,6 +97,13 @@ func (l *lowerer) closureValueInner(n *ast.Node) *hir.Expr {
 	contextThis := l.integerOptions.TrapOnFailure && n.Kind == ast.KindFunctionExpression && usesThis && l.isTestCallback(n)
 	if contextThis {
 		usesThis = false
+	}
+	staticThis := l.staticThis
+	if usesThis && l.method != nil && l.method.Static && l.class != nil && l.staticThisOnly(body) {
+		// In a static method `this` is the class: static member uses need
+		// no receiver.
+		usesThis = false
+		staticThis = l.class
 	}
 	if usesThis && (l.method == nil || l.method.Static || l.class == nil) {
 		l.diagf(n, "unsupported-closure", "closure uses this outside an instance method")
@@ -216,7 +226,8 @@ func (l *lowerer) closureValueInner(n *ast.Node) *hir.Expr {
 
 	// Lower the body in a scope that sees only the captures (reads of the
 	// fields) and the captured this.
-	savedScope, savedMethod, savedPend, savedThis, savedClass := l.scope, l.method, l.pend, l.thisOverride, l.class
+	savedScope, savedMethod, savedPend, savedThis, savedClass, savedStatic := l.scope, l.method, l.pend, l.thisOverride, l.class, l.staticThis
+	l.staticThis = staticThis
 	l.scope = nil
 	l.push()
 	self := &hir.Expr{Kind: hir.This, Node: l.node(n), Type: hir.Ref(name)}
@@ -296,7 +307,7 @@ func (l *lowerer) closureValueInner(n *ast.Node) *hir.Expr {
 	}
 	restore()
 	l.pop()
-	l.scope, l.method, l.pend, l.thisOverride, l.class = savedScope, savedMethod, savedPend, savedThis, savedClass
+	l.scope, l.method, l.pend, l.thisOverride, l.class, l.staticThis = savedScope, savedMethod, savedPend, savedThis, savedClass, savedStatic
 	if inner == nil {
 		return nil
 	}
@@ -379,4 +390,53 @@ func (l *lowerer) testMayThenable(t *checker.Type) bool {
 		return false
 	}
 	return t.Flags()&(checker.TypeFlagsAny|checker.TypeFlagsUnknown) != 0 || l.ck.GetPropertyOfType(t, "then") != nil
+}
+
+// staticThisOnly reports whether every `this` in n reads a static member.
+func (l *lowerer) staticThisOnly(n *ast.Node) bool {
+	ok := true
+	var walk func(*ast.Node) bool
+	walk = func(x *ast.Node) bool {
+		if !ok {
+			return true
+		}
+		if x.Kind == ast.KindThisKeyword {
+			p := x.Parent
+			if p == nil || p.Kind != ast.KindPropertyAccessExpression || p.Expression() != x {
+				ok = false
+				return true
+			}
+			sym := l.resolve(p)
+			if sym == nil || sym.ValueDeclaration == nil || sym.ValueDeclaration.ModifierFlags()&ast.ModifierFlagsStatic == 0 {
+				ok = false
+				return true
+			}
+		}
+		return x.ForEachChild(walk)
+	}
+	walk(n)
+	return ok
+}
+
+// widerCallableHint returns the expected function interface when it only adds
+// trailing parameters to the arrow's own signature: JS ignores the extra
+// arguments, so the arrow implements the expected interface directly.
+func (l *lowerer) widerCallableHint(own hir.Type) (hir.Type, bool) {
+	hint := l.hint
+	if hint.Kind == hir.Optional && len(hint.Args) == 1 {
+		hint = hint.Args[0]
+	}
+	if hint.Kind != hir.InterfaceRef || hint.Name == own.Name {
+		return hir.Type{}, false
+	}
+	want, have := l.callableMethod(hint), l.callableMethod(own)
+	if want == nil || have == nil || len(want.Params) <= len(have.Params) || !want.Result.Equal(have.Result) {
+		return hir.Type{}, false
+	}
+	for i, p := range have.Params {
+		if !p.Type.Equal(want.Params[i].Type) || p.Variadic || want.Params[i].Variadic {
+			return hir.Type{}, false
+		}
+	}
+	return hint, true
 }

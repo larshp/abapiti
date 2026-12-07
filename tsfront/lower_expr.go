@@ -89,7 +89,10 @@ func (l *lowerer) expr(n *ast.Node) *hir.Expr {
 			return l.expr(arg)
 		}
 	}
-	if l.integerOptions.AssumeOnlyIntegerCalculations && !l.checkIntegerExpression(n) {
+	// A fingerprinted override replaces the expression, so the reviewed
+	// override, not the source arithmetic, decides its integer semantics.
+	override := l.expressionOverride(n)
+	if l.integerOptions.AssumeOnlyIntegerCalculations && override == nil && !l.checkIntegerExpression(n) {
 		return nil
 	}
 	for i := len(l.replacements) - 1; i >= 0; i-- {
@@ -104,26 +107,11 @@ func (l *lowerer) expr(n *ast.Node) *hir.Expr {
 	saved := l.pend
 	l.pend = nil
 	var x *hir.Expr
-	if e, ok := l.overrides[n]; ok && e.Expression != nil {
-		x = e.Expression()
+	if override != nil {
+		x = override()
 		x.Node = l.node(n)
+		l.bindOverrideLocals(n, &hir.Stmt{Kind: hir.ExprStmt, X: x})
 	} else {
-		if n != nil {
-			for parent := n.Parent; parent != nil; parent = parent.Parent {
-				if e, ok := l.overrides[parent]; ok {
-					patterns := e.Expressions
-					if e.Patterns != nil {
-						patterns = e.Patterns.Expressions
-					}
-					span := l.file.Text()[scanner.GetTokenPosOfNode(n, l.file, false):n.End()]
-					if build := patterns[span]; build != nil {
-						x = build()
-						x.Node = l.node(n)
-						break
-					}
-				}
-			}
-		}
 		if x == nil {
 			if s, handled := l.sentinelExpr(n); handled {
 				x = s
@@ -170,6 +158,9 @@ func (l *lowerer) narrowedAt(n *ast.Node, x *hir.Expr) *hir.Expr {
 	if l.isGeneratorABIValue(x) || l.erasedCalls[x] {
 		return x
 	}
+	if n.Kind == ast.KindIdentifier && len(l.overrideLocals) > 0 && l.overrideLocals[l.resolve(n)] {
+		return x
+	}
 	if n.Kind == ast.KindIdentifier && len(l.widenedLets) > 0 && l.widenedLets[l.resolve(n)] {
 		// The checker sees the declared sibling class; the local holds the
 		// common base and may carry any of the assigned classes.
@@ -183,7 +174,11 @@ func (l *lowerer) narrowedAt(n *ast.Node, x *hir.Expr) *hir.Expr {
 	}
 	// Contextual construction already selected the result type. Fresh object
 	// literal types are structural views, not derived runtime classes.
-	if n.Kind == ast.KindObjectLiteralExpression || n.Kind == ast.KindArrayLiteralExpression {
+	literal := n
+	for literal.Kind == ast.KindParenthesizedExpression {
+		literal = literal.Expression()
+	}
+	if literal.Kind == ast.KindObjectLiteralExpression || literal.Kind == ast.KindArrayLiteralExpression {
 		return x
 	}
 	optionalAccess := n.Flags&ast.NodeFlagsOptionalChain != 0 ||
@@ -760,6 +755,9 @@ func (l *lowerer) propertyAccess(n *ast.Node) *hir.Expr {
 			owner := l.classOf(sym.Parent)
 			if p.Expression.Kind == ast.KindThisKeyword {
 				owner = l.class
+				if l.staticThis != nil {
+					owner = l.staticThis
+				}
 			}
 			if owner != nil {
 				return &hir.Expr{Kind: hir.StaticGet, Node: l.node(n), Owner: owner.Name, Name: f.Name, Type: f.Type}
@@ -926,6 +924,9 @@ func isGlobalObjectExpr(e *ast.Node) bool {
 }
 
 func (l *lowerer) call(n *ast.Node) *hir.Expr {
+	if x, handled := l.boundMethodValue(n); handled {
+		return x
+	}
 	if x, handled := l.mathCeilCall(n); handled {
 		return x
 	}
@@ -1177,6 +1178,9 @@ func (l *lowerer) call(n *ast.Node) *hir.Expr {
 		if hm := l.methodOf(l.resolve(callee)); hm != nil && hm.Name != "class_constructor" {
 			if hm.Static {
 				owner := l.class
+				if l.staticThis != nil {
+					owner = l.staticThis
+				}
 				if p.Expression.Kind != ast.KindThisKeyword {
 					owner = l.classOf(l.resolve(p.Expression))
 				}
@@ -1784,7 +1788,15 @@ func (l *lowerer) libraryCall(n *ast.Node, name string, recv *hir.Expr) (*hir.Ex
 		case "lastIndexOf":
 			return l.primitiveLastIndexOf(n, recv, args), true
 		case "includes":
-			return l.rtOp("array.includes", recv, boolT, one()), true
+			x := one()
+			if x != nil && x.Kind == hir.Cast && x.Type.Kind == hir.ClassRef && x.X != nil && x.X.Kind == hir.Local && x.X.Type.IsRef() {
+				// `arr.includes(v as T)` compares identity: a value of another
+				// class is simply absent, where the downcast itself would refuse.
+				recv = l.tempInit(n, recv.Type, recv)
+				test := &hir.Expr{Kind: hir.InstanceOf, Node: l.node(n), Type: boolT, X: x.X, Owner: x.Type.Name}
+				return &hir.Expr{Kind: hir.Conditional, Node: l.node(n), Type: boolT, X: test, Y: l.rtOp("array.includes", recv, boolT, x), Z: hir.L(boolT, false)}, true
+			}
+			return l.rtOp("array.includes", recv, boolT, x), true
 		case "join":
 			sep := &hir.Expr{Kind: hir.Lit, Type: hir.T(hir.Optional, str)}
 			if len(args) == 1 {
@@ -1803,7 +1815,11 @@ func (l *lowerer) libraryCall(n *ast.Node, name string, recv *hir.Expr) (*hir.Ex
 		case "has":
 			return l.rtOp("set.has", recv, boolT, one()), true
 		case "add":
-			return l.rtOp("set.add", recv, recv.Type, one()), true
+			x := one()
+			if x != nil && !x.Type.Equal(recv.Type.Args[0]) {
+				x = l.coerce(x, recv.Type.Args[0])
+			}
+			return l.rtOp("set.add", recv, recv.Type, x), true
 		case "size":
 			return l.rtOp("set.size", recv, i32), true
 		case "copy":
@@ -2672,10 +2688,10 @@ func (l *lowerer) equality(n *ast.Node, b *ast.BinaryExpression, negated bool) *
 	// Nullable interface views still compare object identity. Convert the
 	// present operand to the accepted interface before adding absence; never
 	// narrow the optional operand (undefined must compare unequal, not throw).
-	if l.unprunedFeatures && x.Type.IsRef() && y.Type.Kind == hir.Optional && y.Type.Args[0].IsRef() && l.acceptsType(y.Type.Args[0], x.Type) {
+	if x.Type.IsRef() && y.Type.Kind == hir.Optional && y.Type.Args[0].IsRef() && l.acceptsType(y.Type.Args[0], x.Type) {
 		x = l.optionalView(l.coerce(x, y.Type.Args[0]), y.Type)
 	}
-	if l.unprunedFeatures && y.Type.IsRef() && x.Type.Kind == hir.Optional && x.Type.Args[0].IsRef() && l.acceptsType(x.Type.Args[0], y.Type) {
+	if y.Type.IsRef() && x.Type.Kind == hir.Optional && x.Type.Args[0].IsRef() && l.acceptsType(x.Type.Args[0], y.Type) {
 		y = l.optionalView(l.coerce(y, x.Type.Args[0]), x.Type)
 	}
 	if !x.Type.Equal(y.Type) && x.Type.IsRef() && y.Type.IsRef() {
@@ -3252,4 +3268,32 @@ func (l *lowerer) callReceiverExpr(n *ast.Node) *hir.Expr {
 	recv := l.anyCallReceiver(n, l.expr(n))
 	l.hint = outputHint
 	return recv
+}
+
+// expressionOverride is the builder an override supplies for n: the entry
+// keyed by n itself, or the nearest enclosing entry whose Expressions
+// pattern matches n's exact source span.
+func (l *lowerer) expressionOverride(n *ast.Node) func() *hir.Expr {
+	if n == nil {
+		return nil
+	}
+	if e, ok := l.overrides[n]; ok && e.Expression != nil {
+		return e.Expression
+	}
+	for parent := n.Parent; parent != nil; parent = parent.Parent {
+		if e, ok := l.overrides[parent]; ok {
+			patterns := e.Expressions
+			if e.Patterns != nil {
+				patterns = e.Patterns.Expressions
+			}
+			if len(patterns) == 0 {
+				continue
+			}
+			span := l.file.Text()[scanner.GetTokenPosOfNode(n, l.file, false):n.End()]
+			if build := patterns[span]; build != nil {
+				return build
+			}
+		}
+	}
+	return nil
 }

@@ -44,7 +44,13 @@ func (l *lowerer) validateOverrides(files []string, registry *overrides.Registry
 					}
 				}
 			}
-			key := overrides.Key{File: rel, Symbol: symbol, Kind: n.Kind.String()}
+			// A module-level variable is keyed by its own name; its
+			// initializer keeps the module (empty) symbol for nested keys.
+			keySymbol := symbol
+			if n.Kind == ast.KindVariableDeclaration && symbol == "" && n.Name() != nil && n.Name().Kind == ast.KindIdentifier {
+				keySymbol = n.Name().Text()
+			}
+			key := overrides.Key{File: rel, Symbol: keySymbol, Kind: n.Kind.String()}
 			start := scanner.GetTokenPosOfNode(n, f, false)
 			entry, ok, err := registry.Lookup(key, f.Text()[start:n.End()], l.prog.locString(f, start))
 			if err != nil {

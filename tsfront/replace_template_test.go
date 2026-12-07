@@ -14,9 +14,9 @@ func TestParseReplaceTemplate(t *testing.T) {
 	}{
 		{`\$&`, 0, []replacePart{{text: `\`, group: -1}, {group: 0}}, true},
 		{`$1`, 1, []replacePart{{group: 1}}, true},
-		{`a$$b`, 0, []replacePart{{text: `a$b`, group: -1}}, true},
-		{`$2`, 1, []replacePart{{text: `$2`, group: -1}}, true},
-		{`$0x`, 1, []replacePart{{text: `$0x`, group: -1}}, true},
+		{`a$$b`, 0, nil, false},
+		{`$2`, 1, nil, false},
+		{`$0x`, 1, nil, false},
 		{`x$`, 0, []replacePart{{text: `x$`, group: -1}}, true},
 		{`$z`, 0, []replacePart{{text: `$z`, group: -1}}, true},
 		{"$`", 0, nil, false},

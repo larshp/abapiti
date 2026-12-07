@@ -64,6 +64,11 @@ func TestSwitchGroupedLabelsMatchNode(t *testing.T) {
   let x = 1;
   switch (x) { case x++ + 1: return "wrong"; case 1: return "frozen"; default: return "wrong"; }
  }
+ static braced(x: string): string {
+  let result = "";
+  switch (x) { case "a": { const t = "a"; result += t; break; } case "b": { const t = "b"; result += t; break; result += "dead"; } default: result += "d"; }
+  return result;
+ }
  static loops(): string {
   let result = "";
   for (let i = 0; i < 3; i++) {
@@ -79,7 +84,8 @@ func TestSwitchGroupedLabelsMatchNode(t *testing.T) {
   return Probe.lex("define view foo as select from bar { field }") + "/" +
    Probe.lex("a=b\tc<d\ne>f") + "/" + Probe.middle("a") + "/" + Probe.middle("b") + "/" +
    Probe.middle("c") + "/" + Probe.middle("z") + "/" + Probe.groupedDefault("a") + "/" +
-   Probe.groupedDefault("z") + "/" + Probe.groupedDefault("c") + "/" + Probe.order() + "/" + Probe.local() + "/" + Probe.loops();
+   Probe.groupedDefault("z") + "/" + Probe.groupedDefault("c") + "/" + Probe.order() + "/" + Probe.local() + "/" + Probe.loops() + "/" +
+   Probe.braced("a") + Probe.braced("b") + Probe.braced("z");
  }
 }`
 	prog := lowerStatementsProbe(t, map[string]string{"input.ts": source}, []string{"input.ts"})
@@ -104,8 +110,8 @@ func TestSwitchGroupedLabelsMatchNode(t *testing.T) {
 func TestSwitchRefusesUnmodeledControlFlow(t *testing.T) {
 	for _, body := range []string{
 		`case "a": result += "a"; case "b": result += "b"; break;`,
-		`case "a": if (result === "") { break; } result += "a"; break;`,
-		`case "a": { result += "a"; break; }`,
+		`case "a": if (result === "") { break; } else { result += "b"; } result += "a"; break;`,
+		`case "a": let shadow = "x"; { let shadow = "a"; result += shadow; break; }`,
 		`case result: let result = "shadow"; break;`,
 		`case "a": let local = "a"; break; case "b": result = local; break;`,
 	} {

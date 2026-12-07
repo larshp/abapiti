@@ -206,7 +206,7 @@ func (l *lowerer) liftLocalFn(name string, fn *ast.Node) *localFn {
 		selfSymbol = l.ck.GetSymbolAtLocation(fn.Name())
 	}
 	for _, capture := range l.freeLocals(fn) {
-		if l.unprunedFeatures && selfSymbol != nil && capture.symbol == selfSymbol {
+		if selfSymbol != nil && capture.symbol == selfSymbol {
 			continue
 		}
 		if capture.symbol == nil {
@@ -335,8 +335,8 @@ func (l *lowerer) liftLocalFn(name string, fn *ast.Node) *localFn {
 	// Publish the complete signature before lowering the body. Recursive
 	// calls must target this same lexical method, not an absent/stale member.
 	lf := &localFn{method: m, captures: captures, owner: l.class}
+	l.localFns[name] = lf
 	if l.unprunedFeatures {
-		l.localFns[name] = lf
 		l.class.Methods = append(l.class.Methods, m)
 	}
 	restoreFns := l.withLocalFns(body)
@@ -352,7 +352,6 @@ func (l *lowerer) liftLocalFn(name string, fn *ast.Node) *localFn {
 	l.method = savedMethod
 	l.pop()
 	if !l.unprunedFeatures {
-		l.localFns[name] = lf
 		l.class.Methods = append(l.class.Methods, m)
 	}
 	return lf
@@ -585,6 +584,9 @@ func (l *lowerer) coerce(x *hir.Expr, dst hir.Type) *hir.Expr {
 	if x == nil {
 		return nil
 	}
+	if x.Type.Kind == hir.InterfaceRef && dst.Kind == hir.ClassRef && l.interfaceExtendsNominalClass(x.Type.Name, dst.Name) {
+		return &hir.Expr{Kind: hir.Cast, Node: x.Node, Type: dst, X: x}
+	}
 	if l.unprunedFeatures && l.dataShapeSubtype(dst, x.Type) {
 		// Property-only interfaces are nominal storage layouts in HIR, not
 		// nominal TS types. Reuse the live data-class view: never copy fields
@@ -731,3 +733,44 @@ func sortStrings(s []string) {
 
 // lookupPendingAllowed reports whether lazy lifting is active in this body.
 func (l *lowerer) lookupPendingAllowed() bool { return l.pendingFns != nil }
+
+// interfaceExtendsNominalClass reports `interface I extends D` where D is
+// class (or a subclass of it) with a private or protected member: TS then
+// admits only subclasses of D as implementations, so every I is a class.
+func (l *lowerer) interfaceExtendsNominalClass(iface, class string) bool {
+	decl := l.ifaceNodes[iface]
+	if decl == nil || decl.Kind != ast.KindInterfaceDeclaration || decl.AsInterfaceDeclaration().HeritageClauses == nil {
+		return false
+	}
+	for _, clause := range decl.AsInterfaceDeclaration().HeritageClauses.Nodes {
+		if clause.AsHeritageClause().Token != ast.KindExtendsKeyword {
+			continue
+		}
+		for _, t := range clause.AsHeritageClause().Types.Nodes {
+			sym := l.resolve(t.AsExpressionWithTypeArguments().Expression)
+			c := l.classOf(sym)
+			if c == nil || !l.nominalClass(sym) {
+				continue
+			}
+			for ; c != nil; c = l.classesByQualifiedName(c.Super) {
+				if c.Name == class {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (l *lowerer) nominalClass(sym *ast.Symbol) bool {
+	t := l.ck.GetDeclaredTypeOfSymbol(sym)
+	if t == nil {
+		return false
+	}
+	for _, p := range l.ck.GetPropertiesOfType(t) {
+		if d := p.ValueDeclaration; d != nil && (d.ModifierFlags()&(ast.ModifierFlagsPrivate|ast.ModifierFlagsProtected) != 0 || d.Name() != nil && d.Name().Kind == ast.KindPrivateIdentifier) {
+			return true
+		}
+	}
+	return false
+}

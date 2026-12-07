@@ -464,6 +464,24 @@ func presentArray[T any](a *array[optional[T]]) *array[T] {
  return out
 }
 
+func presentRefArray[S any, T any](a *array[S]) *array[T] {
+ if a==nil{return nil};out:=&array[T]{Items:make([]T,len(a.Items))}
+ for i,v:=range a.Items {if nilRef(v) {panic(newTrap("absent reference in a narrowed array"))};out.Items[i]=any(v).(T)}
+ return out
+}
+
+func convertRefArray[S any, T any](a *array[S]) *array[T] {
+ if a==nil{return nil};out:=&array[T]{Items:make([]T,len(a.Items))}
+ for i,v:=range a.Items {if !nilRef(v) {out.Items[i]=any(v).(T)}}
+ return out
+}
+
+func optionalArray[T any](a *array[T]) *array[optional[T]] {
+ if a==nil{return nil};out:=&array[optional[T]]{Items:make([]optional[T],len(a.Items))}
+ for i,v:=range a.Items {if !a.Missing[int32(i)] {out.Items[i]=present(v)}}
+ return out
+}
+
 func (a *array[T]) reserve(n int) {
  if a==nil||n<=cap(a.Items) {return}
  items:=make([]T,len(a.Items),n);copy(items,a.Items);a.Items=items

@@ -28,7 +28,7 @@ abaplint commit `2aaa36933fa99d97e0ec7483e12cc6e32831c34d` (`@abaplint/core` 2.1
 - **No path**: abapiti unpacks the abaplint sources it carries (the 1,680 closure files of `packages/core` at 2aaa3693 and abaplint's LICENSE) and the type declarations of the three npm packages the translation reads (`fast-xml-parser` 5.12.0, `json5` 2.2.3, `vscode-languageserver-types` 3.18.0, with their licenses) into a temporary directory. Nothing is downloaded, so it works on networks that reach neither GitHub nor the npm registry.
 - **A checkout path**: no downloads. The packages are looked up in `packages/core/node_modules`, then in the root `node_modules`.
 
-In both cases every source file of the closure (1,538 files reachable from `registry.ts`, `config.ts` and `files/memory_file.ts`) and every pinned file of the three npm packages (type declarations, package.json, license) must match its SHA-256 as recorded at the pin. If one does not match, the command stops and names the expected commit and the first file that differs. The fingerprinted overrides and the reachability manifest are recorded against the same pin. abapiti never builds anything from a different abaplint.
+In both cases every source file of the closure (1,680 files reachable from `registry.ts`, `config.ts` and `files/memory_file.ts`) and every pinned file of the three npm packages (type declarations, package.json, license) must match its SHA-256 as recorded at the pin. If one does not match, the command stops and names the expected commit and the first file that differs. The fingerprinted overrides and the reachability manifest are recorded against the same pin. abapiti never builds anything from a different abaplint.
 
 ## Output
 

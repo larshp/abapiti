@@ -988,6 +988,9 @@ func (b *body) expr(x *hir.Expr) string {
 			code = a
 		} else if b.freshOptionalArray(x) {
 			code = "presentArray(" + a + ")"
+			if t.Args[0].IsRef() {
+				code = "presentRefArray[" + e.typ(src.Args[0]) + "," + e.typ(arrayStorage(t).Args[0]) + "](" + a + ")"
+			}
 		} else if t.Kind == hir.ClassRef || t.Kind == hir.InterfaceRef || t.Kind == hir.Optional && t.Args[0].IsRef() {
 			code = "castRef[" + e.typ(t) + "](" + a + ")"
 		} else {

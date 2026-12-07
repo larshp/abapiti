@@ -178,7 +178,15 @@ func (l *lowerer) functionValue(n *ast.Node) *hir.Expr {
 		return nil
 	}
 	symbol := l.resolve(n)
-	if binding := l.functionBindings[symbol]; binding != nil && binding.Kind == hir.VarDecl {
+	// Inside its own lifted body a recursive function has no access to the
+	// enclosing method's binding; it is rebuilt from the same captures.
+	recursive := false
+	if n.Kind == ast.KindIdentifier {
+		if lf := l.localFns[n.Text()]; lf != nil && lf.method == l.method {
+			recursive = true
+		}
+	}
+	if binding := l.functionBindings[symbol]; binding != nil && binding.Kind == hir.VarDecl && !recursive {
 		return l.functionBindingRead(n, binding, symbol)
 	}
 	var method *hir.Method
@@ -215,6 +223,13 @@ func (l *lowerer) functionValue(n *ast.Node) *hir.Expr {
 			} else {
 				return nil
 			}
+		} else if method != nil && l.bindReceiver != nil {
+			// x.m.bind(x): the function m dispatched on x, called on x.
+			recv := l.expr(l.bindReceiver)
+			if recv == nil {
+				return nil
+			}
+			receiver = recv
 		} else if method != nil {
 			sym := l.resolve(n)
 			if sym.ValueDeclaration == nil || sym.ValueDeclaration.Body() == nil || touchesThis(sym.ValueDeclaration.Body()) {
@@ -300,7 +315,7 @@ func (l *lowerer) functionValue(n *ast.Node) *hir.Expr {
 	c.Methods = append(c.Methods, &call)
 	l.out.Classes = append(l.out.Classes, c)
 	value := &hir.Expr{Kind: hir.New, Node: l.node(n), Type: hir.Ref(name), Args: args}
-	if binding := l.functionBindings[symbol]; binding != nil {
+	if binding := l.functionBindings[symbol]; binding != nil && !recursive {
 		*binding = hir.Stmt{Kind: hir.VarDecl, Node: l.node(n), Name: n.Text(), Type: typ, X: value}
 		if l.declSymbols == nil {
 			l.declSymbols = map[*hir.Stmt]*ast.Symbol{}
@@ -451,3 +466,31 @@ func (l *lowerer) localFnReceiver(lf *localFn) *hir.Expr {
 }
 
 func (l *lowerer) isCallableValueType(t hir.Type) bool { return l.callableMethod(t) != nil }
+
+// boundMethodValue lowers x.m.bind(x) for an instance method m and a receiver
+// x that is a plain local or this, written the same on both sides: reading
+// x twice is unobservable, and the bound function calls m on x.
+func (l *lowerer) boundMethodValue(n *ast.Node) (*hir.Expr, bool) {
+	callee := n.Expression()
+	if !l.unprunedFeatures || callee == nil || callee.Kind != ast.KindPropertyAccessExpression || callee.Name().Text() != "bind" || len(n.Arguments()) != 1 {
+		return nil, false
+	}
+	member := callee.Expression()
+	if member == nil || member.Kind != ast.KindPropertyAccessExpression {
+		return nil, false
+	}
+	object, arg := member.Expression(), n.Arguments()[0]
+	if !(object.Kind == ast.KindIdentifier && arg.Kind == ast.KindIdentifier && object.Text() == arg.Text() && l.resolve(object) == l.resolve(arg)) &&
+		!(object.Kind == ast.KindThisKeyword && arg.Kind == ast.KindThisKeyword) {
+		return nil, false
+	}
+	method := l.methodOf(l.resolve(member))
+	if method == nil || method.Static || method.Name == "class_constructor" {
+		return nil, false
+	}
+	saved := l.bindReceiver
+	l.bindReceiver = arg
+	defer func() { l.bindReceiver = saved }()
+	x := l.functionValue(member)
+	return x, x != nil
+}

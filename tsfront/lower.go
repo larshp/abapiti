@@ -389,6 +389,9 @@ func (p *Program) lowerWithOptions(files []string, registry *overrides.Registry,
 	}
 	l.finishCaptureCells()
 	l.pruneFunctionPlaceholders()
+	if !l.unprunedFeatures {
+		l.dropRedeclaredFields()
+	}
 	for _, pair := range l.callableBodies {
 		pair[0].Body = pair[1].Body
 	}
@@ -506,7 +509,15 @@ type lowerer struct {
 	thisOverride *hir.Expr
 	// widenedLets: let symbols whose HIR type is the common base of their
 	// assignments; the checker's narrower view of them is not applied.
-	widenedLets        map[*ast.Symbol]bool
+	widenedLets map[*ast.Symbol]bool
+	// overrideLocals: locals declared by a reviewed statement override, whose
+	// HIR type is the override's and not the checker's view of the source.
+	overrideLocals map[*ast.Symbol]bool
+	// staticThis: the class `this` names inside a closure lowered from a
+	// static method, whose own l.class is the closure class.
+	staticThis *hir.Class
+	// bindReceiver: the receiver of the x.m.bind(x) being lowered.
+	bindReceiver       *ast.Node
 	collectionShapes   map[string]bool
 	collectionElements map[string]bool
 	// guards: locals proven present by an enclosing definedness guard
@@ -981,7 +992,9 @@ func (l *lowerer) collectionInit(n *ast.Node) ([]*hir.Stmt, *hir.Expr) {
 	case "Array":
 		elemType, ok = l.typeArgAt(n, 0)
 	case "Map":
-		if !l.unprunedFeatures {
+		// Literal [key, value] rows need only map.set; other sources are
+		// copied with iteration ops the pruned build has not reviewed.
+		if !l.unprunedFeatures && (len(args) != 1 || args[0].Kind != ast.KindArrayLiteralExpression) {
 			l.diagf(n, "unsupported-new", "new %s is not lowered", name)
 			return nil, nil
 		}
@@ -1079,4 +1092,38 @@ func (l *lowerer) classesByQualifiedName(name string) *hir.Class {
 		}
 	}
 	return nil
+}
+
+// dropRedeclaredFields removes an instance field that a subclass redeclares
+// with its ancestor's type (`public severity?: Severity = Severity.Warning`
+// in a rule's configuration): TS keeps one property, so the subclass's
+// initializer assigns the inherited field. The full build reaches the same
+// shape through its verifier repair.
+func (l *lowerer) dropRedeclaredFields() {
+	classes := map[string]*hir.Class{}
+	for _, c := range l.out.Classes {
+		classes[c.Name] = c
+	}
+	inherited := func(c *hir.Class, f hir.Field) bool {
+		for seen, base := map[string]bool{}, classes[c.Super]; base != nil && !seen[base.Name]; base = classes[base.Super] {
+			seen[base.Name] = true
+			for _, b := range base.Fields {
+				if b.Name == f.Name && !b.Static && b.Type.Equal(f.Type) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, c := range l.out.Classes {
+		kept := c.Fields[:0]
+		for _, f := range c.Fields {
+			if !f.Static && inherited(c, f) {
+				l.diagf(nil, "note-redeclared-field", "%s.%s redeclares the inherited field; the initializer assigns it", c.Name, f.Name)
+				continue
+			}
+			kept = append(kept, f)
+		}
+		c.Fields = kept
+	}
 }

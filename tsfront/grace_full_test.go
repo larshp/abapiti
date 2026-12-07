@@ -21,7 +21,7 @@ import (
 // its own advisory CI job, never in the shared test shards.
 func TestGraceFullRegistryClosure(t *testing.T) {
 	if testing.Short() || os.Getenv("ABAPITI_GRACE_FULL") != "1" {
-		t.Skip("full pinned 1538-file closure runs only with ABAPITI_GRACE_FULL=1 and without -short")
+		t.Skip("full pinned 1680-file closure runs only with ABAPITI_GRACE_FULL=1 and without -short")
 	}
 	t.Setenv("ABAPITI_ASSUME_INT", "1")
 	start := time.Now()
@@ -76,8 +76,8 @@ func TestGraceFullRegistryClosure(t *testing.T) {
 		}
 	}
 	manifest := EmbeddedRegistryClosure()
-	if len(manifest.Sources) != 1538 {
-		t.Fatalf("full closure has %d files, want 1538", len(manifest.Sources))
+	if len(manifest.Sources) != 1680 {
+		t.Fatalf("full closure has %d files, want 1680", len(manifest.Sources))
 	}
 	if e := manifest.Verify(dir); e != nil {
 		if os.IsNotExist(e) {
@@ -109,8 +109,9 @@ func TestGraceFullRegistryClosure(t *testing.T) {
 	if e := lowering.Err(); e != nil {
 		t.Fatal(e)
 	}
-	// Natural instanceof operands (508ca6f) avoid nine unused synthesized union interfaces.
-	if len(lowering.Prog.Classes) != 1927 || len(lowering.Prog.Interfaces) != 64 {
+	// The 2.120.136 (2aaa3693) closure; natural instanceof operands (508ca6f)
+	// avoid unused synthesized union interfaces.
+	if len(lowering.Prog.Classes) != 2170 || len(lowering.Prog.Interfaces) != 73 {
 		t.Fatalf("changed closure: %d classes, %d interfaces", len(lowering.Prog.Classes), len(lowering.Prog.Interfaces))
 	}
 	db, e := rewrite.Analyze(lowering.Prog)

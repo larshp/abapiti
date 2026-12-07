@@ -37,6 +37,9 @@ func liveArrayRuntime(source string) string {
 	for signature, guard := range guards {
 		source = strings.Replace(source, "func (a *array[T]) "+signature+" {", "func (a *array[T]) "+signature+" {"+guard+";", 1)
 	}
+	// A proxied argument converts through its element reads (holes are undefined).
+	source = strings.Replace(source, "func convertRefArray[S any, T any](a *array[S]) *array[T] {", "func convertRefArray[S any, T any](a *array[S]) *array[T] {if a!=nil && a.live!=nil {n:=a.length();out:=&array[T]{Items:make([]T,n)};for i:=int32(0);i<n;i++ {if v:=a.get(i);v.Has && !nilRef(v.Value) {out.Items[i]=any(v.Value).(T)}};return out};", 1)
+	source = strings.Replace(source, "func optionalArray[T any](a *array[T]) *array[optional[T]] {", "func optionalArray[T any](a *array[T]) *array[optional[T]] {if a!=nil && a.live!=nil {n:=a.length();out:=&array[optional[T]]{Items:make([]optional[T],n)};for i:=int32(0);i<n;i++ {out.Items[i]=a.get(i)};return out};", 1)
 	// The sparse implementation has an independent includes loop.
 	source = strings.Replace(source, "func (a *array[T]) includes(v T) bool {\n", "func (a *array[T]) includes(v T) bool {\nif a.live!=nil {return a.indexOf(v)>=0};\n", 1)
 	source = strings.Replace(source, "func presentArray[T any](a *array[optional[T]]) *array[T] {", "func presentArray[T any](a *array[optional[T]]) *array[T] {if a!=nil && a.live!=nil {panic(newTrap(\"optional narrowing of a live array is unsupported\"))};", 1)

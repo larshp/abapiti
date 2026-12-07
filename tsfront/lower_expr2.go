@@ -512,6 +512,13 @@ func (l *lowerer) newRegExp(n *ast.Node) (*hir.Expr, bool) {
 		// checked scalar unbox; RegExp/object/coercible payloads still refuse.
 		p = l.coerce(p, hir.T(hir.String))
 	}
+	if l.unprunedFeatures && p.Type.Kind == hir.Optional && p.Type.Args[0].Kind == hir.String {
+		// new RegExp(undefined) is the empty pattern, whose source is (?:).
+		value := l.tempInit(args[0], p.Type, p)
+		absent := &hir.Expr{Kind: hir.IsUndefined, Type: hir.T(hir.Bool), X: value}
+		p = &hir.Expr{Kind: hir.Conditional, Node: l.node(args[0]), Type: hir.T(hir.String), X: absent,
+			Y: hir.L(hir.T(hir.String), "(?:)"), Z: &hir.Expr{Kind: hir.Narrow, Type: hir.T(hir.String), X: value}}
+	}
 	if p.Type.Kind != hir.String {
 		l.diagf(args[0], "unsupported-regex", "new RegExp requires a lowered string pattern")
 		return nil, true
