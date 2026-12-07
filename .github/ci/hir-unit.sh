@@ -39,7 +39,7 @@ for runtime in ${HIR_RUNTIMES:-osgo}; do
   for suite in TestNumericFixtures TestFixtures TestRuntimeDebtFixtures Test750Semantics TestEmitSyntaxFeatures TestEmitStringRepeatMatch TestEmitRegExpExec TestEmitPOSIXRegexJSClasses TestEmitSwitchGroupedLabels TestConfigJSONFixtures/case{0,1,2,3} TestJSONSubsetFixtures/case{0,1,2,3,4,5} TestJSONSubsetMaterializedFixtures/case{0,1,2,3,4,5} TestJSONSubsetConfigFixture TestLiveClassViewJSONNodeOracle/json-live JSONStructural/json-structural JSONStructural/json-structural-live JSONStructural/json-structural-config JSONStructural/json-structural-wide; do
     expected=7
     if [[ "$suite" != TestFixtures ]]; then expected=1; fi
-    if [[ "$suite" == TestRuntimeDebtFixtures ]]; then expected=475; fi
+    if [[ "$suite" == TestRuntimeDebtFixtures ]]; then expected=481; fi
     if [[ "$suite" == TestEmitPOSIXRegexJSClasses ]]; then expected=2; fi
     if [[ "$suite" == TestNumericFixtures ]]; then expected=68; fi
     classes="$gen/$suite"
